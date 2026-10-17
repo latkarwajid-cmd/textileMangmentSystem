@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 public class BeamInwardService {
 
     private static final Pattern INWARD_NO_PATTERN = Pattern.compile("BINW-(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BEAM_NO_PATTERN = Pattern.compile("^\\s*(\\d+)\\s*$");
 
     private final BeamInwardRepository beamInwardRepository;
     private final SizingSetRepository sizingSetRepository;
@@ -58,6 +59,17 @@ public class BeamInwardService {
                 && "DELETED".equalsIgnoreCase(beam.getSizingSet().getStatus());
         boolean deleted = "DELETED".equalsIgnoreCase(beam.getStatus());
         return !Boolean.TRUE.equals(beam.getArchived()) && !deleted && !orderArchived && !sizingSetDeleted;
+    }
+
+    private int nextBeamNumber() {
+        return beamInwardRepository.findAll().stream()
+                .map(BeamInward::getBeamNo)
+                .filter(beamNo -> beamNo != null)
+                .map(BEAM_NO_PATTERN::matcher)
+                .filter(Matcher::matches)
+                .mapToInt(matcher -> Integer.parseInt(matcher.group(1)))
+                .max()
+                .orElse(0) + 1;
     }
 
     public BeamInward getById(Long id) {
@@ -184,15 +196,13 @@ public class BeamInwardService {
 
         List<BeamInward> savedList = new ArrayList<>();
         int lineIdx = 1;
+        int nextBeamNo = nextBeamNumber();
 
         for (BeamLineItemDto line : beamLines) {
             if (line == null) continue;
 
-            // Strict Validation
+            // Flange identifiers are optional for beams without a marked flange.
             String flangeNo = line.getFlangeNo();
-            if (flangeNo == null || flangeNo.trim().isEmpty()) {
-                throw new RuntimeException("Flange No is required for beam row #" + lineIdx);
-            }
 
             BigDecimal meter = line.getMeter();
             if (meter == null || meter.compareTo(BigDecimal.ZERO) <= 0) {
@@ -233,8 +243,8 @@ public class BeamInwardService {
             b.setTotalEnds(totalEnds);
             b.setTotalBeamsCount(request.getTotalBeamsCount() != null ? request.getTotalBeamsCount() : beamLines.size());
 
-            b.setBeamNo(line.getBeamNo() != null && !line.getBeamNo().isBlank() ? line.getBeamNo().trim() : String.valueOf(lineIdx));
-            b.setFlangeNo(flangeNo.trim());
+            b.setBeamNo(String.valueOf(nextBeamNo++));
+            b.setFlangeNo(flangeNo == null || flangeNo.isBlank() ? null : flangeNo.trim());
             b.setCuts(cuts);
             b.setMeter(meter);
             b.setGrossWeight(grossWeight);

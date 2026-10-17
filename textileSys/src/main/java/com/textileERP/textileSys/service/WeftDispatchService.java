@@ -9,8 +9,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 @Service public class WeftDispatchService {
- private final WeftDispatchRepository repo; private final SizingSetRepository sets; private final YarnInwardService raw; private final SizingYarnInwardService returned;
- public WeftDispatchService(WeftDispatchRepository repo,SizingSetRepository sets,YarnInwardService raw,SizingYarnInwardService returned){this.repo=repo;this.sets=sets;this.raw=raw;this.returned=returned;}
+ private final WeftDispatchRepository repo; private final SizingSetRepository sets; private final BeamInwardRepository beams; private final YarnInwardService raw; private final SizingYarnInwardService returned;
+ public WeftDispatchService(WeftDispatchRepository repo,SizingSetRepository sets,BeamInwardRepository beams,YarnInwardService raw,SizingYarnInwardService returned){this.repo=repo;this.sets=sets;this.beams=beams;this.raw=raw;this.returned=returned;}
  public List<WeftDispatch> getAll(){return repo.findAll();}
  public WeftDispatch setStatus(Long id,String status){WeftDispatch e=repo.findById(id).orElseThrow(()->new IllegalArgumentException("Dispatch not found"));String value=status==null?"":status.trim().toUpperCase(Locale.ROOT);if(!List.of("ISSUED","COMPLETED").contains(value))throw new IllegalArgumentException("Status must be ISSUED or COMPLETED");e.setStatus(value);return repo.save(e);}
  @Transactional public WeftDispatch update(Long id,WeftDispatchDto d){
@@ -20,11 +20,21 @@ import java.util.*;
   repo.delete(old); repo.flush(); return create(d);
  }
  @Transactional public WeftDispatch create(WeftDispatchDto d){
-  if(d==null||d.sizingSetId==null||d.challanNo==null||d.challanNo.isBlank()||d.internalGatepassNo==null||d.internalGatepassNo.isBlank()||d.firmName==null||d.firmName.isBlank()||d.lines==null||d.lines.isEmpty()) throw new IllegalArgumentException("Set No, challan number, firm name, internal gatepass and at least one stock line are required");
+  if(d==null||d.sizingSetId==null||d.challanNo==null||d.challanNo.isBlank()||d.internalGatepassNo==null||d.internalGatepassNo.isBlank()||d.firmName==null||d.firmName.isBlank()||d.weavingUnit==null||d.weavingUnit.isBlank()||d.beamSerialNo==null||d.beamSerialNo.isBlank()||d.beamAllocatedMeters==null||d.beamAllocatedMeters.signum()<=0||d.lines==null||d.lines.isEmpty()) throw new IllegalArgumentException("Set No, challan number, firm name, weaving unit, beam, allocated meters, internal gatepass and at least one stock line are required");
   if(repo.existsByInternalGatepassNoIgnoreCase(d.internalGatepassNo.trim())) throw new IllegalArgumentException("Internal gatepass number already exists");
   if(repo.existsByChallanNoIgnoreCase(d.challanNo.trim())) throw new IllegalArgumentException("Challan number already exists");
   SizingSet set=sets.findById(d.sizingSetId).orElseThrow(()->new IllegalArgumentException("Set not found"));
-  WeftDispatch e=new WeftDispatch(); e.setSizingSet(set); e.setSetNo(set.getSetNo()); e.setInternalGatepassNo(d.internalGatepassNo.trim()); e.setPartyGatepassNo(d.partyGatepassNo); e.setDispatchDate(d.dispatchDate==null?LocalDate.now():d.dispatchDate); e.setFirmName(d.firmName); e.setQuality(d.quality); e.setWeaverPartyName(d.weaverPartyName); e.setBeamSerialNo(d.beamSerialNo); e.setPreviousSetNo(d.previousSetNo); e.setRemarks(d.remarks);
+  BeamInward beam=beams.findBySizingSetSizingSetId(set.getSizingSetId()).stream()
+    .filter(candidate->Objects.equals(candidate.getBeamNo(),d.beamSerialNo.trim()))
+    .filter(candidate->!Boolean.TRUE.equals(candidate.getArchived())&&!"DELETED".equalsIgnoreCase(candidate.getStatus()))
+    .findFirst().orElseThrow(()->new IllegalArgumentException("Select a valid beam from the selected sizing set"));
+  if(beam.getMeter()==null||d.beamAllocatedMeters.compareTo(BigDecimal.ZERO)<=0) throw new IllegalArgumentException("Allocated beam meters must be greater than zero");
+  BigDecimal alreadyAllocated=repo.findBySizingSetSizingSetId(set.getSizingSetId()).stream()
+    .filter(dispatch->d.beamSerialNo.trim().equals(dispatch.getBeamSerialNo()))
+    .map(WeftDispatch::getBeamAllocatedMeters).filter(Objects::nonNull).reduce(BigDecimal.ZERO,BigDecimal::add);
+  if(alreadyAllocated.add(d.beamAllocatedMeters).compareTo(beam.getMeter())>0)
+    throw new IllegalArgumentException("Allocated meters exceed the remaining meters on beam "+beam.getBeamNo()+" (available: "+beam.getMeter().subtract(alreadyAllocated)+")");
+    WeftDispatch e=new WeftDispatch(); e.setSizingSet(set); e.setSetNo(set.getSetNo()); e.setInternalGatepassNo(d.internalGatepassNo.trim()); e.setPartyGatepassNo(d.partyGatepassNo); e.setDispatchDate(d.dispatchDate==null?LocalDate.now():d.dispatchDate); e.setFirmName(d.firmName); e.setQuality(d.quality); e.setWeaverPartyName(d.weaverPartyName); e.setWeavingUnit(d.weavingUnit); e.setBeamSerialNo(d.beamSerialNo.trim()); e.setBeamAllocatedMeters(d.beamAllocatedMeters); e.setPreviousSetNo(d.previousSetNo); e.setRemarks(d.remarks);
   BigDecimal total=BigDecimal.ZERO; List<WeftDispatchLine> lines=new ArrayList<>();
   for(WeftDispatchDto.Line l:d.lines){ if(l.sourceId==null||l.issuedBags==null||l.issuedBags.signum()<=0||l.grossWeight==null||l.grossWeight.signum()<=0) throw new IllegalArgumentException("Each yarn line requires a stock source, positive bags and positive weight");
    String type=String.valueOf(l.sourceType).toUpperCase(Locale.ROOT);

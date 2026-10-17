@@ -115,8 +115,8 @@ const createEmptyHeader = () => ({
   tickitId: '',
   tickitName: '',
   countAndTicket: '',
+  lasa: '',
   totalEnds: '',
-  totalBeamsCount: 1,
   orderId: '',
   orderNo: '',
   orderFirmName: '',
@@ -137,6 +137,14 @@ const createEmptyBeamRow = (srNo = 1, beamNo = '') => ({
   storedAt: '',
   remark: ''
 });
+
+const calculateCutsFromMeter = (meter, lasa) => {
+  if (meter == null || String(meter).trim() === '') return '';
+  const meters = Number(meter);
+  const lasaValue = Number(lasa);
+  if (!Number.isFinite(meters) || !Number.isFinite(lasaValue) || lasaValue <= 0) return '';
+  return (meters / lasaValue).toFixed(2);
+};
 
 const createEmptyReturnRow = (srNo = 1, countTicket = '', countId = '', tickitId = '') => ({
   id: `ret-${Date.now()}-${Math.random()}`,
@@ -192,6 +200,18 @@ export const BeamInwardView = () => {
 
   // Form State: Tab 1 (White Slip - Sized Beams Grid)
   const [beamRows, setBeamRows] = useState(() => initialDraft?.beamRows || [createEmptyBeamRow(1, '1')]);
+  const nextBeamNumber = useMemo(() => allBeams.reduce((max, beam) => {
+    const number = Number(beam.beamNo);
+    return Number.isInteger(number) && number > max ? number : max;
+  }, 0) + 1, [allBeams]);
+
+  useEffect(() => {
+    setBeamRows(rows => rows.map((row, index) =>
+      row.beamNo === String(index + 1)
+        ? { ...row, beamNo: String(nextBeamNumber + index) }
+        : row
+    ));
+  }, [nextBeamNumber]);
 
   // Form State: Tab 2 (Pink Slip - Yarn Reconciliation & Balance Return)
   const [reconciliation, setReconciliation] = useState(() => initialDraft?.reconciliation || ({
@@ -339,6 +359,7 @@ export const BeamInwardView = () => {
         countName: '',
         tickitName: '',
         countAndTicket: '',
+        lasa: '',
         totalEnds: '',
         orderId: '',
         orderNo: '',
@@ -542,7 +563,8 @@ export const BeamInwardView = () => {
         orderId: orderId || prev.orderId,
         orderNo: orderNo || prev.orderNo,
         orderFirmName: orderFirmName || prev.orderFirmName,
-        shed: lookup?.shed || prev.shed || 'Kalawant Shed 3'
+        shed: lookup?.shed || prev.shed || 'Kalawant Shed 3',
+        lasa: targetSet.lasa ?? lookup?.lasa ?? ''
       }));
 
       setReconciliation(prev => ({
@@ -576,24 +598,24 @@ export const BeamInwardView = () => {
   const handleAddBeamRow = () => {
     setBeamRows(prev => {
       const nextSr = prev.length + 1;
-      return [...prev, createEmptyBeamRow(nextSr, String(nextSr))];
+      const newRow = createEmptyBeamRow(nextSr, String(nextBeamNumber + prev.length));
+
+      return [
+        ...prev,
+        {
+          ...newRow,
+          cuts: calculateCutsFromMeter('', header.lasa),
+        },
+      ];
     });
   };
 
-  const handleGenerateBeams = (count) => {
-    const num = parseInt(count, 10);
-    if (isNaN(num) || num <= 0) {
-      addToast('Please enter a valid beam count greater than 0', 'warning');
-      return;
-    }
-    const newRows = [];
-    for (let i = 1; i <= num; i++) {
-      newRows.push(createEmptyBeamRow(i, String(i)));
-    }
-    setBeamRows(newRows);
-    setHeader(prev => ({ ...prev, totalBeamsCount: num }));
-    addToast(`Generated ${num} beam rows`, 'info');
-  };
+  useEffect(() => {
+    setBeamRows(rows => rows.map(row => {
+      const cuts = calculateCutsFromMeter(row.meter, header.lasa);
+      return row.cuts === cuts ? row : { ...row, cuts };
+    }));
+  }, [header.lasa]);
 
   const handleRemoveBeamRow = (id) => {
     if (beamRows.length === 1) {
@@ -605,7 +627,7 @@ export const BeamInwardView = () => {
       return filtered.map((row, idx) => ({
         ...row,
         srNo: idx + 1,
-        beamNo: row.beamNo || String(idx + 1)
+        beamNo: String(nextBeamNumber + idx)
       }));
     });
   };
@@ -615,6 +637,10 @@ export const BeamInwardView = () => {
       prev.map(row => {
         if (row.id !== id) return row;
         const updated = { ...row, [field]: value };
+
+        if (field === 'meter') {
+          updated.cuts = calculateCutsFromMeter(value, header.lasa);
+        }
 
         // Auto-calculate Net Yarn Weight = Gross Weight - Tare Weight
         if (field === 'grossWeight' || field === 'tareWeight') {
@@ -638,7 +664,13 @@ export const BeamInwardView = () => {
   const handleAddReturnRow = () => {
     setBalanceReturns(prev => {
       const nextSr = prev.length + 1;
-      return [...prev, createEmptyReturnRow(nextSr, header.countAndTicket, header.countId, header.tickitId)];
+      const previousRow = prev[prev.length - 1];
+      return [...prev, createEmptyReturnRow(
+        nextSr,
+        previousRow?.countAndTicket || header.countAndTicket,
+        previousRow?.countId || header.countId,
+        previousRow?.tickitId || header.tickitId
+      )];
     });
   };
 
@@ -681,7 +713,7 @@ export const BeamInwardView = () => {
           totalGross: acc.totalGross + gross,
           totalTare: acc.totalTare + tare,
           totalNet: acc.totalNet + net,
-          validCount: acc.validCount + (row.flangeNo.trim() ? 1 : 0)
+          validCount: acc.validCount + (String(row.flangeNo || '').trim() ? 1 : 0)
         };
       },
       { totalCuts: 0, totalMeters: 0, totalGross: 0, totalTare: 0, totalNet: 0, validCount: 0 }
@@ -743,16 +775,11 @@ export const BeamInwardView = () => {
       return;
     }
 
-    // Validation: Row Grid (Flange No required, Meters > 0, Cuts > 0)
+    // Validation: Row Grid (Meters > 0, Cuts > 0)
     for (let i = 0; i < beamRows.length; i++) {
       const row = beamRows[i];
       const rowNum = i + 1;
 
-      if (!row.flangeNo || !row.flangeNo.trim()) {
-        addToast(`Flange No is required for Beam row #${rowNum}`, 'error');
-        setEntrySubTab('white-slip');
-        return;
-      }
       const cutsVal = parseFloat(row.cuts);
       if (isNaN(cutsVal) || cutsVal <= 0) {
         addToast(`Cuts must be greater than 0 for Beam row #${rowNum}`, 'error');
@@ -789,8 +816,8 @@ export const BeamInwardView = () => {
         // Tab 1: Sized Beams
         beamLines: beamRows.map((r, idx) => ({
           srNo: idx + 1,
-          beamNo: r.beamNo?.trim() || String(idx + 1),
-          flangeNo: r.flangeNo.trim(),
+          beamNo: String(nextBeamNumber + idx),
+          flangeNo: r.flangeNo?.trim() || null,
           cuts: parseFloat(r.cuts),
           meter: parseFloat(r.meter),
           grossWeight: r.grossWeight ? parseFloat(r.grossWeight) : null,
@@ -834,7 +861,7 @@ export const BeamInwardView = () => {
 
       // Reset Form & Generate Next Inward Number
       setHeader(createEmptyHeader());
-      setBeamRows([createEmptyBeamRow(1, '1')]);
+      setBeamRows([createEmptyBeamRow(1, String(nextBeamNumber + beamRows.length))]);
       setReconciliation({
         totalIssuedBags: '',
         totalIssuedCones: '',
@@ -856,7 +883,7 @@ export const BeamInwardView = () => {
   const handleResetForm = () => {
     if (window.confirm('Are you sure you want to clear the form?')) {
       setHeader(createEmptyHeader());
-      setBeamRows([createEmptyBeamRow(1, '1')]);
+      setBeamRows([createEmptyBeamRow(1, String(nextBeamNumber))]);
       setReconciliation({
         totalIssuedBags: '',
         totalIssuedCones: '',
@@ -1277,6 +1304,11 @@ export const BeamInwardView = () => {
                   />
                 </div>
 
+                <div className="form-group">
+                  <label>Lasa (from Sizing Set)</label>
+                  <input className="form-control" value={header.lasa || ''} readOnly placeholder="Select a sizing set" />
+                </div>
+
                 {/* 11. Total Ends (Auto-filled & Editable) */}
                 <div className="form-group">
                   <label>Total Ends</label>
@@ -1291,35 +1323,9 @@ export const BeamInwardView = () => {
                   />
                 </div>
 
-                {/* 12. Total Beams Count */}
-                <div className="form-group">
-                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>Total Beams Count</span>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>In this delivery</span>
-                  </label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      className="form-control"
-                      value={header.totalBeamsCount}
-                      onChange={e => setHeader({ ...header, totalBeamsCount: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleGenerateBeams(header.totalBeamsCount)}
-                      title="Set Rows"
-                      style={{ whiteSpace: 'nowrap' }}
-                    >
-                      Set Grid
-                    </button>
-                  </div>
-                </div>
               </div>
 
-              {/* Order Reference Note */}
+      {/* Order Reference Note */}
               {header.orderNo && (
                 <div style={{ marginTop: 12, padding: '6px 12px', background: 'var(--primary-blue-light)', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: 'var(--primary-blue-dark)' }}>
                   <Tag size={14} />
@@ -1384,9 +1390,9 @@ export const BeamInwardView = () => {
                         <tr>
                           <th style={{ width: 45, textAlign: 'center' }}>Sr.</th>
                           <th style={{ width: 90 }}>Beam No. *</th>
-                          <th style={{ width: 110 }}>Flange No. *</th>
-                          <th style={{ width: 95 }}>Cuts *</th>
+                          <th style={{ width: 110 }}>Flange No.</th>
                           <th style={{ width: 110 }}>Meters *</th>
+                          <th style={{ width: 95 }}>Cuts (Auto)</th>
                           <th style={{ width: 110 }}>Gross Wt (kg)</th>
                           <th style={{ width: 110 }}>Empty Beam Wt (kg)</th>
                           <th style={{ width: 120 }}>Net Yarn Wt (kg)</th>
@@ -1411,12 +1417,12 @@ export const BeamInwardView = () => {
                                 className="beam-table-input"
                                 placeholder={`Beam ${idx + 1}`}
                                 value={row.beamNo}
-                                onChange={e => handleBeamCellChange(row.id, 'beamNo', e.target.value)}
+                                readOnly
                                 required
                               />
                             </td>
 
-                            {/* Flange No (Mandatory) */}
+                            {/* Flange No (Optional) */}
                             <td>
                               <input
                                 type="text"
@@ -1424,25 +1430,9 @@ export const BeamInwardView = () => {
                                 placeholder="e.g. 67, 60"
                                 value={row.flangeNo}
                                 onChange={e => handleBeamCellChange(row.id, 'flangeNo', e.target.value)}
-                                required
                                 style={{
-                                  borderColor: !row.flangeNo.trim() ? '#fca5a5' : undefined,
                                   fontWeight: 600
                                 }}
-                              />
-                            </td>
-
-                            {/* Cuts */}
-                            <td>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                className="beam-table-input"
-                                placeholder="23.00"
-                                value={row.cuts}
-                                onChange={e => handleBeamCellChange(row.id, 'cuts', e.target.value)}
-                                required
                               />
                             </td>
 
@@ -1456,6 +1446,20 @@ export const BeamInwardView = () => {
                                 placeholder="3726.00"
                                 value={row.meter}
                                 onChange={e => handleBeamCellChange(row.id, 'meter', e.target.value)}
+                                required
+                              />
+                            </td>
+
+                            {/* Cuts (calculated from this beam's meters / lasa) */}
+                            <td>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                className="beam-table-input"
+                                placeholder="Meter / lasa"
+                                value={row.cuts}
+                                readOnly
                                 required
                               />
                             </td>
@@ -1769,7 +1773,7 @@ export const BeamInwardView = () => {
                                 <input
                                   type="text"
                                   className="beam-table-input"
-                                  value={row.countAndTicket || header.countAndTicket || ''}
+                                  value={row.countAndTicket ?? header.countAndTicket ?? ''}
                                   onChange={e => handleReturnCellChange(row.id, 'countAndTicket', e.target.value)}
                                   placeholder="Count & Ticket"
                                 />
@@ -2339,13 +2343,12 @@ export const BeamInwardView = () => {
               </div>
 
               <div className="form-group">
-                <label>Flange No * (Equipment ID)</label>
+                <label>Flange No (Equipment ID)</label>
                 <input
                   type="text"
                   className="form-control"
                   value={editForm.flangeNo}
                   onChange={e => setEditForm({ ...editForm, flangeNo: e.target.value })}
-                  required
                 />
               </div>
 

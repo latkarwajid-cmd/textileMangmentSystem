@@ -19,11 +19,27 @@ import { BeamInwardView } from './views/BeamInwardView';
 import { RewindingIssueView } from './views/RewindingIssueView';
 import { RewindingYarnView } from './views/RewindingYarnView';
 import { WeftDispatchView } from './views/WeftDispatchView';
+import { FabricInwardFromWeaverView } from './views/FabricInwardFromWeaverView';
+import { FabricProcessingIssueView } from './views/FabricProcessingIssueView';
+import { FabricInwardFromProcessView } from './views/FabricInwardFromProcessView';
+import { YarnReportView } from './views/YarnReportView';
 import { LoginView } from './views/LoginView';
 import { api } from './services/api';
 
 const MainContent = ({ onLogout }) => {
   const { currentTab } = useApp();
+
+  const preventNegativeNumberInput = event => {
+    if (event.target.matches('input[type="number"]') && ['-', 'e', 'E'].includes(event.key)) {
+      event.preventDefault();
+    }
+  };
+
+  const preventNegativeNumberPaste = event => {
+    if (event.target.matches('input[type="number"]') && event.clipboardData.getData('text').includes('-')) {
+      event.preventDefault();
+    }
+  };
 
   const views = [
     ['dashboard', <DashboardView />],
@@ -40,6 +56,10 @@ const MainContent = ({ onLogout }) => {
     ['rewinding-issue', <RewindingIssueView />],
     ['rewinding-yarn', <RewindingYarnView />],
     ['weft-dispatch', <WeftDispatchView />],
+    ['fabric-inward-from-weaver', <FabricInwardFromWeaverView />],
+    ['fabric-processing-issue', <FabricProcessingIssueView />],
+    ['fabric-inward-from-process', <FabricInwardFromProcessView />],
+    ['yarn-report', <YarnReportView />],
   ];
   const activeView = views.find(([tab]) => tab === currentTab)?.[1] || null;
 
@@ -49,7 +69,11 @@ const MainContent = ({ onLogout }) => {
       <div className="main-wrapper">
         <Header />
         <ErrorBoundary>
-          <div className="view-panel view-panel-active">
+          <div
+            className="view-panel view-panel-active"
+            onKeyDownCapture={preventNegativeNumberInput}
+            onPasteCapture={preventNegativeNumberPaste}
+          >
             {activeView}
           </div>
         </ErrorBoundary>

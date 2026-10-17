@@ -10,6 +10,13 @@ import { getSizingYarnReturnIssueDetails, getYarnInwardOrigin, sortIssueStockRow
 const today = () => new Date().toISOString().split('T')[0];
 const emptyHeader = { gatePassNo: '', outDate: today(), orderId: '', firmName: '', dyeingUnitId: '', remark: '' };
 const emptyLine = () => ({ key: '', sourceType: '', sourceId: null, setNo: '', serialLabel: '', countId: '', countName: '', tickitId: '', tickitName: '', bags: '', availableBags: '', cone: '', weightKg: '', targetShade: '', dyeingType: 'Cone Dyeing' });
+const nextGatepassNumber = records => {
+  const highest = records.reduce((max, record) => {
+    const match = String(record.gatePassNo || '').match(/(\d+)$/);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `GP-${String(highest + 1).padStart(3, '0')}`;
+};
 
 export const YarnOutDyeingView = () => {
   const { parties, fabricOrders, addToast } = useApp();
@@ -229,6 +236,7 @@ export const YarnOutDyeingView = () => {
   const openModal = () => {
     resetDraft();
     setEditingRecord(null);
+    setHeader(previous => ({ ...previous, gatePassNo: nextGatepassNumber(records) }));
     setIsModalOpen(true);
   };
 
