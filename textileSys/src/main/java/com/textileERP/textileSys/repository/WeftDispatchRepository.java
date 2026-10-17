@@ -7,4 +7,5 @@ public interface WeftDispatchRepository extends JpaRepository<WeftDispatch,Long>
  boolean existsByChallanNoIgnoreCase(String no);
  List<WeftDispatch> findBySetNoIgnoreCase(String setNo);
  List<WeftDispatch> findBySizingSetSizingSetId(Long sizingSetId);
+ WeftDispatch findFirstBySizingSetSizingSetIdOrderByWeftDispatchIdDesc(Long sizingSetId);
 }

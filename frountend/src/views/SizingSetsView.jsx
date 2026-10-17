@@ -10,6 +10,7 @@ import {
   Search,
   Layers,
   Edit2,
+  Eye,
   Trash2,
   ArrowLeft,
   Loader2,
@@ -26,6 +27,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { IssueYarnPickerModal } from '../components/IssueYarnPickerModal';
+import { Modal } from '../components/Modal';
 import { getYarnInwardOrigin, sortIssueStockRows } from '../utils/sizingYarnReturn';
 
 
@@ -162,6 +164,7 @@ const createEmptyHeader = () => ({
   sizingName: '',
 
   quality: '',
+  lasa: '',
   totalEnds: '',
 
   cone: '',
@@ -252,6 +255,9 @@ export const SizingSetsView = () => {
 
   const [saving, setSaving] =
     useState(false);
+
+  const [viewingSet, setViewingSet] =
+    useState(null);
 
   const [loadingOrderDetails, setLoadingOrderDetails] =
     useState(false);
@@ -664,6 +670,9 @@ export const SizingSetsView = () => {
 
         quality:
           sizingSet.quality || '',
+
+        lasa:
+          sizingSet.lasa || '',
 
         totalEnds:
           sizingSet.totalEnds ?? '',
@@ -1779,19 +1788,11 @@ export const SizingSetsView = () => {
                 ? Number(row.remainingBags || 0) * (Number(row.weightPerBag || 0))
                 : 0),
 
-            /*
-             * Selecting the complete available quantity
-             * means the whole remaining lot is issued.
-             */
             type:
-              checked
-                ? 'FRESH'
-                : 'FRESH',
+              'FRESH',
 
             freshWinding:
-              checked
-                ? 'Fresh'
-                : 'Fresh'
+              'Fresh'
 
           };
 
@@ -1877,12 +1878,6 @@ export const SizingSetsView = () => {
             );
 
 
-          const issueType =
-            safeValue > 0 &&
-            safeValue < available
-              ? 'USED'
-              : 'FRESH';
-
           return {
 
             ...row,
@@ -1898,12 +1893,10 @@ export const SizingSetsView = () => {
             ),
 
             type:
-              issueType,
+              'FRESH',
 
             freshWinding:
-              issueType === 'USED'
-                ? 'Used'
-                : 'Fresh',
+              'Fresh',
 
             // Weight is always: Given Bags × Weight Per Bag
             weightKg:
@@ -2052,23 +2045,11 @@ export const SizingSetsView = () => {
         selected.map(
           (row, index) => {
 
-            const availableBeforeIssue =
-              Number(
-                row.remainingBags ||
-                0
-              );
-
             const issuedQuantity =
               Number(
                 row.issueBags ||
                 0
               );
-
-            const issueType =
-              issuedQuantity > 0 &&
-              issuedQuantity < availableBeforeIssue
-                ? 'USED'
-                : 'FRESH';
 
             const issuedCones =
               Number(row.issueCones || 0);
@@ -2096,7 +2077,7 @@ export const SizingSetsView = () => {
               '-',
 
             type:
-              issueType,
+              'FRESH',
 
             countId:
               row.countId ||
@@ -2179,9 +2160,7 @@ export const SizingSetsView = () => {
              * Keep the same value used by the backend.
              */
             freshWinding:
-              issueType === 'USED'
-                ? 'Used'
-                : 'Fresh'
+              'Fresh'
 
           };
 
@@ -2511,6 +2490,10 @@ export const SizingSetsView = () => {
 
         quality:
           header.quality ||
+          null,
+
+        lasa:
+          header.lasa ||
           null,
 
         totalEnds:
@@ -3257,6 +3240,19 @@ export const SizingSetsView = () => {
                     placeholder="Auto-filled from order"
                   />
 
+                </div>
+
+                {/* LASA */}
+
+                <div className="form-group">
+                  <label>Lasa</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={header.lasa ?? ''}
+                    onChange={e => updateHeader('lasa', e.target.value)}
+                    placeholder="Enter lasa"
+                  />
                 </div>
 
 
@@ -4456,6 +4452,17 @@ export const SizingSetsView = () => {
                           >
 
                             <button
+                              type="button"
+                              className="btn-icon"
+                              onClick={() => setViewingSet(item)}
+                              title="View Sizing Set"
+                              aria-label={`View sizing set ${item.setNo}`}
+                            >
+                              <Eye size={15} />
+                            </button>
+
+                            <button
+                              type="button"
                               className="btn-icon"
                               onClick={() =>
                                 openEditEditor(
@@ -4473,6 +4480,7 @@ export const SizingSetsView = () => {
 
 
                             <button
+                              type="button"
                               className="btn-icon"
                               style={{
                                 color:
@@ -4512,6 +4520,68 @@ export const SizingSetsView = () => {
         </div>
 
       </div>
+
+      <Modal
+        isOpen={Boolean(viewingSet)}
+        onClose={() => setViewingSet(null)}
+        title={`Sizing Set Details${viewingSet?.setNo ? ` - ${viewingSet.setNo}` : ''}`}
+        size="lg"
+      >
+        {viewingSet && (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, marginBottom: 20 }}>
+              {[
+                ['Set No', viewingSet.setNo],
+                ['Date', formatDate(viewingSet.setDate || viewingSet.outDate) || '-'],
+                ['Order No', viewingSet.order?.orderNo || '-'],
+                ['Firm / Customer', viewingSet.party?.partyName || viewingSet.order?.party?.partyName || '-'],
+                ['Quality', viewingSet.quality || viewingSet.order?.quality || '-'],
+                ['Part No.', viewingSet.partNo || 'Part 1'],
+                ['Status', viewingSet.status || 'OPEN'],
+                ['Total Bags', (viewingSet.yarnLines || []).reduce(
+                  (total, line) => total + Number(line.givenBags ?? line.bags ?? 0),
+                  0
+                ) || Number(viewingSet.bags || 0)],
+                ['Total Weight', `${(viewingSet.yarnLines || []).reduce(
+                  (total, line) => total + Number(line.weightKg || 0),
+                  0
+                ).toFixed(2)} kg`],
+                ['Sizing Meters', viewingSet.sizingMeters ?? '-'],
+                ['Total Ends', viewingSet.totalEnds ?? '-'],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '.78rem' }}>{label}</div>
+                  <div style={{ fontWeight: 600 }}>{value}</div>
+                </div>
+              ))}
+            </div>
+
+            <h4 style={{ margin: '0 0 10px' }}>Yarn Details</h4>
+            <div className="table-responsive">
+              <table className="data-table">
+                <thead>
+                  <tr><th>#</th><th>Count</th><th>Tickit</th><th>Type</th><th>Bags</th><th>Cones</th><th>Weight (Kg)</th></tr>
+                </thead>
+                <tbody>
+                  {Array.isArray(viewingSet.yarnLines) && viewingSet.yarnLines.length
+                    ? viewingSet.yarnLines.map((line, index) => (
+                      <tr key={line.sizingSetYarnId || line.yarnLineId || index}>
+                        <td>{index + 1}</td>
+                        <td>{line.count?.countName || line.countName || '-'}</td>
+                        <td>{line.tickit?.tickitName || line.tickitName || '-'}</td>
+                        <td>{line.yarnType || line.type || '-'}</td>
+                        <td>{line.givenBags ?? line.bags ?? '-'}</td>
+                        <td>{line.cones ?? '-'}</td>
+                        <td>{line.weightKg ?? '-'}</td>
+                      </tr>
+                    ))
+                    : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>No yarn rows available.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Modal>
 
     </div>
 

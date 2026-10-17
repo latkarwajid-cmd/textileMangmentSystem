@@ -14,6 +14,9 @@ import {
   RefreshCcw,
   PackageCheck,
   Send,
+  Factory,
+  ClipboardList,
+  FileText,
   LogOut
 } from 'lucide-react';
 
@@ -33,11 +36,15 @@ export const Sidebar = ({ onLogout }) => {
     { id: 'rewinding-issue', label: 'Yarn Issue to Rewinding', icon: RefreshCcw, section: 'Transactions' },
     { id: 'rewinding-yarn', label: 'Yarn from Rewinding', icon: RotateCcw, section: 'Transactions' },
     { id: 'weft-dispatch', label: 'Yarn Issue to Weaving', icon: Send, section: 'Transactions' },
+    { id: 'fabric-inward-from-weaver', label: 'Fabric Inward from Weaver', icon: PackageCheck, section: 'Transactions' },
+    { id: 'fabric-processing-issue', label: 'Fabric Processing', icon: Factory, section: 'Transactions' },
+    { id: 'fabric-inward-from-process', label: 'Fabric Inward from Process', icon: ClipboardList, section: 'Transactions' },
     { id: 'yarn-out-dyeing', label: 'Yarn Out Dyeing', icon: Droplets, section: 'Transactions' },
     { id: 'yarn-receive-dyeing', label: 'Yarn Receive from Dyeing', icon: PackageCheck, section: 'Transactions' },
+    { id: 'yarn-report', label: 'Yarn Report', icon: FileText, section: 'Report' },
   ];
 
-  const sections = ['Overview', 'Masters', 'Transactions'];
+  const sections = ['Overview', 'Masters', 'Transactions', 'Report'];
 
   return (
     <aside className="sidebar">

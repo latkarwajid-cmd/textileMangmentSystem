@@ -19,6 +19,10 @@ import { BeamInwardView } from './views/BeamInwardView';
 import { RewindingIssueView } from './views/RewindingIssueView';
 import { RewindingYarnView } from './views/RewindingYarnView';
 import { WeftDispatchView } from './views/WeftDispatchView';
+import { FabricInwardFromWeaverView } from './views/FabricInwardFromWeaverView';
+import { FabricProcessingIssueView } from './views/FabricProcessingIssueView';
+import { FabricInwardFromProcessView } from './views/FabricInwardFromProcessView';
+import { YarnReportView } from './views/YarnReportView';
 import { LoginView } from './views/LoginView';
 import { api } from './services/api';
 
@@ -52,6 +56,10 @@ const MainContent = ({ onLogout }) => {
     ['rewinding-issue', <RewindingIssueView />],
     ['rewinding-yarn', <RewindingYarnView />],
     ['weft-dispatch', <WeftDispatchView />],
+    ['fabric-inward-from-weaver', <FabricInwardFromWeaverView />],
+    ['fabric-processing-issue', <FabricProcessingIssueView />],
+    ['fabric-inward-from-process', <FabricInwardFromProcessView />],
+    ['yarn-report', <YarnReportView />],
   ];
   const activeView = views.find(([tab]) => tab === currentTab)?.[1] || null;
 

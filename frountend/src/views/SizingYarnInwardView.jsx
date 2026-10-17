@@ -43,8 +43,6 @@ const getLegacyIssuedValues = remark => {
   };
 };
 
-const getUserRemark = getReturnRemark;
-
 export const SizingYarnInwardView = () => {
   const { currentTab, parties, fabricOrders, tickits, yarnCounts, sizingUnits, yarnStorageLocations, addToast } = useApp();
   const [inwardList, setInwardList] = useState([]);
@@ -406,7 +404,7 @@ export const SizingYarnInwardView = () => {
                       {item.weightKg ? `${item.weightKg} kg` : '-'}
                     </td>
                     <td style={{ maxWidth: '180px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {getUserRemark(item.remark) || '-'}
+                      {getReturnRemark(item.remark) || '-'}
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>

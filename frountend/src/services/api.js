@@ -14,10 +14,9 @@ const request = async (endpoint, options = {}) => {
   const baseUrl = getBaseUrl().replace(/\/$/, '');
   const url = `${baseUrl}${endpoint}`;
 
-  const defaultHeaders = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-  };
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const defaultHeaders = { 'Accept': 'application/json' };
+  if (!isFormData) defaultHeaders['Content-Type'] = 'application/json';
   const token = sessionStorage.getItem('textile_access_token');
   if (token && endpoint !== '/api/auth/login') {
     defaultHeaders.Authorization = `Bearer ${token}`;
@@ -183,6 +182,32 @@ export const api = {
     update: (id, data) => request(`/api/weft-dispatches/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     setStatus: (id, value) => request(`/api/weft-dispatches/${id}/status?value=${encodeURIComponent(value)}`, { method: 'PUT' }),
     delete: (id) => request(`/api/weft-dispatches/${id}`, { method: 'DELETE' }),
+  },
+
+  fabricInwardFromWeavers: {
+    getAll: () => request('/api/fabric-inward-from-weavers'),
+    extractTagaRows: file => {
+      const formData = new FormData();
+      formData.append('file', file);
+      return request('/api/fabric-inward-from-weavers/extract-taga', { method: 'POST', body: formData });
+    },
+    create: data => request('/api/fabric-inward-from-weavers', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/fabric-inward-from-weavers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: id => request(`/api/fabric-inward-from-weavers/${id}`, { method: 'DELETE' }),
+  },
+
+  fabricProcessingIssues: {
+    getAll: () => request('/api/fabric-processing-issues'),
+    create: data => request('/api/fabric-processing-issues', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/fabric-processing-issues/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: id => request(`/api/fabric-processing-issues/${id}`, { method: 'DELETE' }),
+  },
+
+  fabricProcessingReceipts: {
+    getAll: () => request('/api/fabric-processing-receipts'),
+    create: data => request('/api/fabric-processing-receipts', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/fabric-processing-receipts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: id => request(`/api/fabric-processing-receipts/${id}`, { method: 'DELETE' }),
   },
 
   rewindingYarnReceive: {

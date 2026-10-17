@@ -138,6 +138,7 @@ export const PartiesView = () => {
               <option value="SIZING">Sizing Unit</option>
               <option value="DYEING">Dyeing Unit</option>
               <option value="REWINDING">Rewinding Unit</option>
+              <option value="PROCESS">Process Name</option>
             </select>
 
           </div>
@@ -257,6 +258,7 @@ export const PartiesView = () => {
                 <option value="SIZING">Sizing Unit</option>
                 <option value="DYEING">Dyeing Unit</option>
                 <option value="REWINDING">Rewinding Unit</option>
+                <option value="PROCESS">Process Name</option>
                 <option value="FIRM">Firm</option>
                 <option value="OTHER">Other</option>
               </select>
