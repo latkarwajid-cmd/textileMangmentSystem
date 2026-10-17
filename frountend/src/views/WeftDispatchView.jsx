@@ -15,7 +15,7 @@ const nextGatepassNumber = records => {
   }, 0);
   return `GP-${String(highest + 1).padStart(3, '0')}`;
 };
-const blank = () => ({ challanNo: `WFT-${Date.now()}`, firmName: '', internalGatepassNo: '', partyGatepassNo: '', dispatchDate: today(), previousSetNo: '', weavingUnit: '', remarks: '' });
+const blank = () => ({ challanNo: `WFT-${Date.now()}`, firmName: '', weaverPartyName: '', internalGatepassNo: '', partyGatepassNo: '', dispatchDate: today(), weavingUnit: '', beamSerialNo: '', previousSetNo: '', remarks: '' });
 
 export const WeftDispatchView = () => {
   const { addToast, parties } = useApp();
@@ -35,7 +35,7 @@ export const WeftDispatchView = () => {
   const openEdit = record => {
     setEditing(record);
     setSetId(String(record.sizingSet?.sizingSetId || sets.find(s => s.setNo === record.setNo)?.sizingSetId || ''));
-    setHeader({challanNo:record.challanNo||'',firmName:record.firmName||'',internalGatepassNo:record.internalGatepassNo||'',partyGatepassNo:record.partyGatepassNo||'',dispatchDate:record.dispatchDate||today(),previousSetNo:record.previousSetNo||'',weavingUnit:record.weavingUnit||'',remarks:record.remarks||''});
+    setHeader({challanNo:record.challanNo||'',firmName:record.firmName||'',weaverPartyName:record.weaverPartyName||'',internalGatepassNo:record.internalGatepassNo||'',partyGatepassNo:record.partyGatepassNo||'',dispatchDate:record.dispatchDate||today(),weavingUnit:record.weavingUnit||'',beamSerialNo:record.beamSerialNo||'',previousSetNo:record.previousSetNo||'',remarks:record.remarks||''});
     setItems((record.lines||[]).map(line=>({sourceType:line.sourceType,sourceId:line.sourceId,serial:line.serialLabel,count:line.countName,ticket:line.ticketName,mill:line.millName,shade:line.shade,packageType:line.packageType,issuedBags:Number(line.issuedBags||0),issuedPackages:Number(line.issuedPackages||0),grossWeight:Number(line.grossWeightKg||0),calculatedWeight:Number(line.calculatedWeightKg||0),availableBags:Number(line.issuedBags||0),availableWeight:Number(line.grossWeightKg||0)})));
     setFormOpen(true);
   };
