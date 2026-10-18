@@ -324,7 +324,7 @@ export const BeamInwardView = () => {
       }, 0);
       setHeader(prev => prev.inwardNo ? prev : { ...prev, inwardNo: `BINW-${String(maxNo + 1).padStart(2, '0')}` });
     }
-  }, []); // stable — no external state dependencies
+  }, []); // stable - no external state dependencies
 
   // Init: fetch data and generate the first inward number once on mount only
   const initDoneRef = React.useRef(false);
@@ -1658,7 +1658,7 @@ export const BeamInwardView = () => {
                     <div className="form-group">
                       <label style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span>Total Issued Cones</span>
-                        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Bags × Cones/Bag</span>
+                        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Bags x Cones/Bag</span>
                       </label>
                       <input
                         type="number"
@@ -1916,7 +1916,7 @@ export const BeamInwardView = () => {
                       - {formatNum(reconciliationSummary.totalEmptyConeTareKg, 3)} kg
                     </div>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {reconciliationSummary.issuedCones} cones × {reconciliationSummary.tareGrams}g
+                      {reconciliationSummary.issuedCones} cones x {reconciliationSummary.tareGrams}g
                     </span>
                   </div>
 

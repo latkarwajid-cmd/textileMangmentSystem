@@ -210,6 +210,12 @@ export const api = {
     delete: id => request(`/api/fabric-processing-receipts/${id}`, { method: 'DELETE' }),
   },
 
+  fabricDispatches: {
+    getAll: () => request('/api/fabric-dispatches'),
+    getStock: (orderId, source) => request(`/api/fabric-dispatches/stock?orderId=${orderId}&source=${encodeURIComponent(source)}`),
+    create: data => request('/api/fabric-dispatches', { method: 'POST', body: JSON.stringify(data) }),
+  },
+
   rewindingYarnReceive: {
     getIssue: (getpassNo) => request(`/api/rewinding-yarn-receive/issue/${encodeURIComponent(getpassNo)}`),
     getByGetpass: (getpassNo) => request(`/api/rewinding-yarn-receive/${encodeURIComponent(getpassNo)}`),
