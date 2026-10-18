@@ -23,6 +23,7 @@ import { FabricInwardFromWeaverView } from './views/FabricInwardFromWeaverView';
 import { FabricProcessingIssueView } from './views/FabricProcessingIssueView';
 import { FabricInwardFromProcessView } from './views/FabricInwardFromProcessView';
 import { YarnReportView } from './views/YarnReportView';
+import { FabricDispatchView } from './views/FabricDispatchView';
 import { LoginView } from './views/LoginView';
 import { api } from './services/api';
 
@@ -60,6 +61,7 @@ const MainContent = ({ onLogout }) => {
     ['fabric-processing-issue', <FabricProcessingIssueView />],
     ['fabric-inward-from-process', <FabricInwardFromProcessView />],
     ['yarn-report', <YarnReportView />],
+    ['fabric-dispatch', <FabricDispatchView />],
   ];
   const activeView = views.find(([tab]) => tab === currentTab)?.[1] || null;
 
