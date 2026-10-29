@@ -20,6 +20,9 @@ public class YarnCount {
     @Column(name = "count_name", length = 50, nullable = false, unique = true)
     private String countName;
 
+    @Column(name = "count_number", nullable = false)
+    private Integer countNumber;
+
     @Column(name = "count_type", length = 30)
     private String countType;
 

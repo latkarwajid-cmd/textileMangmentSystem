@@ -56,6 +56,10 @@ public class SizingSetDto {
 
     private BigDecimal sizingMtr;
 
+    private String taraPartDetails;
+
+    private String setType;
+
     private BigDecimal sizingReceivedKhart;
 
     private BigDecimal sizingFreshYarnReceived;

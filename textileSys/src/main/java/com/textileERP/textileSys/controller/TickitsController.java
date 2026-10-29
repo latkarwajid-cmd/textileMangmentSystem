@@ -32,6 +32,11 @@ public class TickitsController {
         );
     }
 
+    @GetMapping("/party/{partyId}")
+    public ResponseEntity<List<Tickits>> getTickitsByParty(@PathVariable Long partyId) {
+        return ResponseEntity.ok(tickitsService.getTickitsByPartyId(partyId));
+    }
+
     // =========================================================
     // GET TICKIT BY ID
     // =========================================================

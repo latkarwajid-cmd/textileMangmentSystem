@@ -44,6 +44,9 @@ export const Sidebar = ({ onLogout }) => {
     { id: 'yarn-out-dyeing', label: 'Yarn Out Dyeing', icon: Droplets, section: 'Transactions' },
     { id: 'yarn-receive-dyeing', label: 'Yarn Receive from Dyeing', icon: PackageCheck, section: 'Transactions' },
     { id: 'yarn-report', label: 'Yarn Report', icon: FileText, section: 'Report' },
+    { id: 'yarn-inward-report', label: 'Yarn Inward Report', icon: FileText, section: 'Report' },
+    { id: 'sizing-set-report', label: 'Sizing Set Report', icon: FileText, section: 'Report' },
+    { id: 'pending-sizing-sets-report', label: 'Pending Sets at Sizing', icon: FileText, section: 'Report' },
   ];
 
   const sections = ['Overview', 'Masters', 'Transactions', 'Report'];

@@ -134,6 +134,37 @@ export const api = {
     delete: (id) => request(`/api/yarn-inward/${id}`, { method: 'DELETE' }),
   },
 
+  reports: {
+    yarnInward: ({ firmId, fromDate, toDate, partyId, count } = {}) => {
+      const params = new URLSearchParams();
+      if (firmId) params.set('firmId', firmId);
+      if (fromDate) params.set('fromDate', fromDate);
+      if (toDate) params.set('toDate', toDate);
+      if (partyId) params.set('partyId', partyId);
+      if (count) params.set('count', count);
+      const query = params.toString();
+      return request(`/api/reports/yarn-inward${query ? `?${query}` : ''}`);
+    },
+    sizingSet: ({ firmId, fromSet, toSet, fromDate, toDate } = {}) => {
+      const params = new URLSearchParams();
+      if (firmId) params.set('firmId', firmId);
+      if (fromSet) params.set('fromSet', fromSet);
+      if (toSet) params.set('toSet', toSet);
+      if (fromDate) params.set('fromDate', fromDate);
+      if (toDate) params.set('toDate', toDate);
+      const query = params.toString();
+      return request(`/api/reports/sizing-set${query ? `?${query}` : ''}`);
+    },
+    pendingSizingSets: ({ firmId, sizingId, beamStatus } = {}) => {
+      const params = new URLSearchParams();
+      if (firmId) params.set('firmId', firmId);
+      if (sizingId) params.set('sizingId', sizingId);
+      if (beamStatus) params.set('beamStatus', beamStatus);
+      const query = params.toString();
+      return request(`/api/reports/pending-sizing-sets${query ? `?${query}` : ''}`);
+    },
+  },
+
 
   // Sizing Yarn Inward API
   sizingYarnInward: {

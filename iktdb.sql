@@ -47,6 +47,7 @@ CREATE TABLE tickits (
 CREATE TABLE yarn_counts (
     count_id BIGINT PRIMARY KEY AUTO_INCREMENT,
     count_name VARCHAR(50) NOT NULL UNIQUE,
+    count_number INT NOT NULL,
     count_type VARCHAR(30),
     description VARCHAR(200),
     active BOOLEAN DEFAULT TRUE
@@ -263,6 +264,8 @@ CREATE TABLE sizing_sets (
     amount DECIMAL(14,2),
     total_end DECIMAL(14,2),
     sizing_mtr DECIMAL(14,3),
+    tara_part_details TEXT,
+    set_type VARCHAR(30) NOT NULL DEFAULT 'REGULAR_SET',
     sizing_received_khard DECIMAL(14,3),
     sizing_fresh_yarn_received DECIMAL(14,3),
     balance_in_sizing DECIMAL(14,3),

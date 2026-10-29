@@ -35,6 +35,7 @@ public class YarnCountService {
 
         YarnCount yarnCount = new YarnCount();
         yarnCount.setCountName(request.getCountName());
+        yarnCount.setCountNumber(request.getCountNumber());
         yarnCount.setCountType(request.getCountType());
         yarnCount.setDescription(request.getDescription());
         yarnCount.setActive(true);
@@ -51,6 +52,7 @@ public class YarnCountService {
         }
 
         yarnCount.setCountName(request.getCountName());
+        yarnCount.setCountNumber(request.getCountNumber());
         yarnCount.setCountType(request.getCountType());
         yarnCount.setDescription(request.getDescription());
 
