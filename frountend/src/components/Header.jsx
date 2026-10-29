@@ -21,6 +21,9 @@ export const Header = () => {
       case 'sizing-yarn-inward': return 'Yarn Return from Sizing';
       case 'yarn-out-dyeing': return 'Yarn Out Dyeing';
       case 'yarn-receive-dyeing': return 'Yarn Receive from Dyeing';
+      case 'yarn-inward-report': return 'Yarn Inward Report';
+      case 'sizing-set-report': return 'Sizing Set Report';
+      case 'pending-sizing-sets-report': return 'Pending Sets at Sizing';
       default: return 'Textile Management System';
     }
   };

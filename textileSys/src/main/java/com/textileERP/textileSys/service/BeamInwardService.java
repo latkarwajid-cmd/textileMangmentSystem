@@ -295,6 +295,9 @@ public class BeamInwardService {
             SizingSet set = sizingSetRepository.findById(request.getSizingSetId()).orElse(null);
 
             if (set != null) {
+                if (request.getSizingCount() != null && !request.getSizingCount().isBlank()) {
+                    set.setSizingCount(request.getSizingCount());
+                }
                 // Update SizingSet consumption and balance figures
                 if (rec.getNetYarnConsumedKg() != null) {
                     set.setSizingConsumption(rec.getNetYarnConsumedKg());

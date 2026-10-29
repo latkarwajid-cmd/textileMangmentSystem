@@ -117,6 +117,8 @@ const createEmptyHeader = () => ({
   countAndTicket: '',
   lasa: '',
   totalEnds: '',
+  sizingCount: '',
+  sizingCountManual: false,
   orderId: '',
   orderNo: '',
   orderFirmName: '',
@@ -347,6 +349,10 @@ export const BeamInwardView = () => {
      REACTIVITY: SIZING SET LOOKUP (Zero Full-Page Reload)
   ========================================================= */
   const handleSizingSetChange = async (selectedSetId) => {
+    // Beam measurements belong to the selected set and must not carry over
+    // from a previous set or an unfinished draft.
+    setBeamRows([createEmptyBeamRow(1, String(nextBeamNumber))]);
+
     if (!selectedSetId) {
       setHeader(prev => ({
         ...prev,
@@ -612,6 +618,7 @@ export const BeamInwardView = () => {
 
   useEffect(() => {
     setBeamRows(rows => rows.map(row => {
+      if (row.cutsManual) return row;
       const cuts = calculateCutsFromMeter(row.meter, header.lasa);
       return row.cuts === cuts ? row : { ...row, cuts };
     }));
@@ -638,8 +645,11 @@ export const BeamInwardView = () => {
         if (row.id !== id) return row;
         const updated = { ...row, [field]: value };
 
-        if (field === 'meter') {
+        if (field === 'meter' && !row.cutsManual) {
           updated.cuts = calculateCutsFromMeter(value, header.lasa);
+        }
+        if (field === 'cuts') {
+          updated.cutsManual = true;
         }
 
         // Auto-calculate Net Yarn Weight = Gross Weight - Tare Weight
@@ -755,6 +765,20 @@ export const BeamInwardView = () => {
     };
   }, [reconciliation, balanceReturns]);
 
+  const calculatedSizingCount = useMemo(() => {
+    const receivedBeam = Number(beamTotals.totalMeters);
+    const totalEnds = Number(header.totalEnds);
+    const usedYarn = reconciliationSummary.netYarnConsumedKg;
+    if (!(receivedBeam > 0) || !(totalEnds > 0) || !(usedYarn > 0)) return 0;
+    return (receivedBeam * totalEnds) / (1693.33 * usedYarn);
+  }, [beamTotals.totalMeters, header.totalEnds, reconciliationSummary.netYarnConsumedKg]);
+
+  useEffect(() => {
+    if (!header.sizingCountManual) {
+      setHeader(prev => ({ ...prev, sizingCount: calculatedSizingCount.toFixed(2) }));
+    }
+  }, [calculatedSizingCount, header.sizingCountManual]);
+
   /* =========================================================
      SUBMIT INWARD & RECONCILIATION (Single Workflow)
   ========================================================= */
@@ -810,6 +834,7 @@ export const BeamInwardView = () => {
         countId: header.countId ? Number(header.countId) : null,
         tickitId: header.tickitId ? Number(header.tickitId) : null,
         totalEnds: header.totalEnds ? parseInt(header.totalEnds, 10) : null,
+        sizingCount: header.sizingCount === '' ? calculatedSizingCount.toFixed(2) : header.sizingCount,
         totalBeamsCount: beamRows.length,
         remark: header.remark?.trim() || null,
 
@@ -1323,6 +1348,35 @@ export const BeamInwardView = () => {
                   />
                 </div>
 
+                <div className="form-group">
+                  <label>Received Beam (m)</label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    value={beamTotals.totalMeters.toFixed(2)}
+                    readOnly
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Sizing Count</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="form-control"
+                    value={header.sizingCount ?? ''}
+                    onChange={e => setHeader(prev => ({
+                      ...prev,
+                      sizingCount: e.target.value,
+                      sizingCountManual: true
+                    }))}
+                  />
+                  <small style={{ color: 'var(--text-muted)' }}>
+                    Auto-calculated: {calculatedSizingCount.toFixed(2)}
+                  </small>
+                </div>
+
               </div>
 
       {/* Order Reference Note */}
@@ -1450,7 +1504,7 @@ export const BeamInwardView = () => {
                               />
                             </td>
 
-                            {/* Cuts (calculated from this beam's meters / lasa) */}
+                            {/* Cuts (calculated from meters by default, but editable) */}
                             <td>
                               <input
                                 type="number"
@@ -1459,7 +1513,7 @@ export const BeamInwardView = () => {
                                 className="beam-table-input"
                                 placeholder="Meter / lasa"
                                 value={row.cuts}
-                                readOnly
+                                onChange={e => handleBeamCellChange(row.id, 'cuts', e.target.value)}
                                 required
                               />
                             </td>

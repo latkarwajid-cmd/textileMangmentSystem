@@ -2,6 +2,8 @@ package com.textileERP.textileSys.service;
 
 import com.textileERP.textileSys.dto.TickitsDto;
 import com.textileERP.textileSys.model.Tickits;
+import com.textileERP.textileSys.model.Parties;
+import com.textileERP.textileSys.repository.PartiesRepository;
 import com.textileERP.textileSys.repository.TickitsRepository;
 import org.springframework.stereotype.Service;
 
@@ -11,9 +13,11 @@ import java.util.List;
 public class TickitsService {
 
     private final TickitsRepository tickitsRepository;
+    private final PartiesRepository partiesRepository;
 
-    public TickitsService(TickitsRepository tickitsRepository) {
+    public TickitsService(TickitsRepository tickitsRepository, PartiesRepository partiesRepository) {
         this.tickitsRepository = tickitsRepository;
+        this.partiesRepository = partiesRepository;
     }
 
     // =========================================================
@@ -22,6 +26,10 @@ public class TickitsService {
 
     public List<Tickits> getAllTickits() {
         return tickitsRepository.findByActiveTrue();
+    }
+
+    public List<Tickits> getTickitsByPartyId(Long partyId) {
+        return tickitsRepository.findByPartyPartyIdAndActiveTrue(partyId);
     }
 
     // =========================================================
@@ -55,9 +63,9 @@ public class TickitsService {
         String tickitName =
                 request.getTickitName().trim();
 
-        // Tickit name must be unique
-        if (tickitsRepository
-                .existsByTickitNameIgnoreCase(tickitName)) {
+        Parties party = getParty(request.getPartyId());
+
+        if (tickitsRepository.existsByTickitNameIgnoreCaseAndPartyPartyId(tickitName, party.getPartyId())) {
 
             throw new RuntimeException(
                     "Tickit with this name already exists"
@@ -67,6 +75,7 @@ public class TickitsService {
         Tickits tickit = new Tickits();
 
         tickit.setTickitName(tickitName);
+        tickit.setParty(party);
 
         tickit.setActive(true);
 
@@ -95,12 +104,14 @@ public class TickitsService {
 
         String tickitName =
                 request.getTickitName().trim();
+        Parties party = getParty(request.getPartyId());
 
         // Check duplicate name,
         // but ignore the current tickit
         if (tickitsRepository
-                .existsByTickitNameIgnoreCaseAndTickitIdNot(
+                .existsByTickitNameIgnoreCaseAndPartyPartyIdAndTickitIdNot(
                         tickitName,
+                        party.getPartyId(),
                         id
                 )) {
 
@@ -112,8 +123,17 @@ public class TickitsService {
         tickit.setTickitName(
                 tickitName
         );
+        tickit.setParty(party);
 
         return tickitsRepository.save(tickit);
+    }
+
+    private Parties getParty(Long partyId) {
+        if (partyId == null) {
+            throw new IllegalArgumentException("Party is required for a tickit");
+        }
+        return partiesRepository.findById(partyId)
+                .orElseThrow(() -> new IllegalArgumentException("Party not found with id: " + partyId));
     }
 
     // =========================================================

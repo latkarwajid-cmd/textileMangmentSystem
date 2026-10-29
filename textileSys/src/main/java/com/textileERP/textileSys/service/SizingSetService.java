@@ -89,6 +89,62 @@ public class SizingSetService {
         return sizingSetRepository.findAll();
     }
 
+    public List<SizingSet> getSizingSetReport(
+            Long firmId,
+            String fromSet,
+            String toSet,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("fromDate cannot be later than toDate");
+        }
+
+        String normalizedFromSet = normalizeSetNo(fromSet);
+        String normalizedToSet = normalizeSetNo(toSet);
+        if (normalizedFromSet != null && normalizedToSet != null
+                && compareSetNumbers(normalizedFromSet, normalizedToSet) > 0) {
+            throw new IllegalArgumentException("fromSet cannot be later than toSet");
+        }
+
+        return sizingSetRepository.findAll().stream()
+                .filter(set -> set.getStatus() == null || !"DELETED".equalsIgnoreCase(set.getStatus()))
+                .filter(set -> firmId == null
+                        || (set.getOrder() != null
+                        && set.getOrder().getSupplier() != null
+                        && firmId.equals(set.getOrder().getSupplier().getPartyId())))
+                .filter(set -> fromDate == null || (set.getSetDate() != null && !set.getSetDate().isBefore(fromDate)))
+                .filter(set -> toDate == null || (set.getSetDate() != null && !set.getSetDate().isAfter(toDate)))
+                .filter(set -> normalizedFromSet == null || compareSetNumbers(normalizeSetNo(set.getSetNo()), normalizedFromSet) >= 0)
+                .filter(set -> normalizedToSet == null || compareSetNumbers(normalizeSetNo(set.getSetNo()), normalizedToSet) <= 0)
+                .sorted((first, second) -> compareSetNumbers(normalizeSetNo(first.getSetNo()), normalizeSetNo(second.getSetNo())))
+                .toList();
+    }
+
+    private String normalizeSetNo(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim().toUpperCase();
+    }
+
+    private int compareSetNumbers(String first, String second) {
+        if (first == null) return second == null ? 0 : -1;
+        if (second == null) return 1;
+        java.util.regex.Matcher firstMatch = java.util.regex.Pattern.compile("^(.*?)(\\d+)$").matcher(first);
+        java.util.regex.Matcher secondMatch = java.util.regex.Pattern.compile("^(.*?)(\\d+)$").matcher(second);
+        if (firstMatch.matches() && secondMatch.matches()) {
+            int numberCompare = Integer.compare(
+                    Integer.parseInt(firstMatch.group(2)),
+                    Integer.parseInt(secondMatch.group(2))
+            );
+            if (numberCompare != 0) {
+                return numberCompare;
+            }
+            return firstMatch.group(1).compareToIgnoreCase(secondMatch.group(1));
+        }
+        return first.compareToIgnoreCase(second);
+    }
+
     // ============================================================
     // GET BY ID
     // ============================================================
@@ -230,6 +286,8 @@ public class SizingSetService {
         map.put("sizingMeters", set.getSizingMeters() != null ? set.getSizingMeters() : set.getSizingMtr());
         map.put("partNo", set.getPartNo() != null ? set.getPartNo() : "");
         map.put("lasa", set.getLasa() != null ? set.getLasa() : "");
+        map.put("taraPartDetails", set.getTaraPartDetails());
+        map.put("setType", set.getSetType() != null ? set.getSetType() : "REGULAR_SET");
 
         // Raw Yarn Issued Metrics for Pink Slip Reconciliation
         BigDecimal issuedBags = set.getBags();
@@ -763,6 +821,16 @@ public class SizingSetService {
 
         sizingSet.setSizingMtr(
                 request.getSizingMtr()
+        );
+
+        sizingSet.setTaraPartDetails(
+                request.getTaraPartDetails()
+        );
+
+        sizingSet.setSetType(
+                request.getSetType() != null && !request.getSetType().isBlank()
+                        ? request.getSetType()
+                        : "REGULAR_SET"
         );
 
         sizingSet.setSizingReceivedKhart(

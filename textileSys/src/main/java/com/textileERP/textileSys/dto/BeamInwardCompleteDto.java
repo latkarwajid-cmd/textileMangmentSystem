@@ -40,6 +40,8 @@ public class BeamInwardCompleteDto {
 
     private Integer totalEnds;
 
+    private String sizingCount;
+
     private Integer totalBeamsCount;
 
     private String remark;

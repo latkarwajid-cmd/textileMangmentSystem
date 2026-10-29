@@ -21,7 +21,8 @@ import {
   Tag,
   Hash,
   CheckCircle2,
-  Check
+  Check,
+  Calculator
 } from 'lucide-react';
 
 import { useApp } from '../context/AppContext';
@@ -72,58 +73,6 @@ const toNumberOrNull = (value) => {
     : parsed;
 };
 
-const totalEndsFromQuality = (quality) => {
-  if (!quality) return '';
-  const epi = quality.match(/\bepi\s*[:=\-]?\s*(\d+(?:\.\d+)?)/i)?.[1];
-  const reedSpace = quality.match(/\b(?:reed\s*space|reedspace|rs)\s*[:=\-]?\s*(\d+(?:\.\d+)?)/i)?.[1];
-  return epi && reedSpace ? String(Number(epi) * Number(reedSpace)) : '';
-};
-
-const evaluateArithmetic = (source) => {
-  const expression = source.trim().replace(/^=/, '').replace(/\s+/g, '');
-  const tokens = expression.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[()+\-*/]/g) || [];
-  if (!expression || tokens.join('') !== expression) throw new Error('Invalid formula');
-
-  let position = 0;
-  const parseFactor = () => {
-    const token = tokens[position++];
-    if (token === '+') return parseFactor();
-    if (token === '-') return -parseFactor();
-    if (token === '(') {
-      const value = parseExpression();
-      if (tokens[position++] !== ')') throw new Error('Missing closing parenthesis');
-      return value;
-    }
-    const value = Number(token);
-    if (!token || !Number.isFinite(value)) throw new Error('Expected a number');
-    return value;
-  };
-  const parseTerm = () => {
-    let value = parseFactor();
-    while (tokens[position] === '*' || tokens[position] === '/') {
-      const operator = tokens[position++];
-      const next = parseFactor();
-      if (operator === '/' && next === 0) throw new Error('Cannot divide by zero');
-      value = operator === '*' ? value * next : value / next;
-    }
-    return value;
-  };
-  const parseExpression = () => {
-    let value = parseTerm();
-    while (tokens[position] === '+' || tokens[position] === '-') {
-      const operator = tokens[position++];
-      const next = parseTerm();
-      value = operator === '+' ? value + next : value - next;
-    }
-    return value;
-  };
-
-  const result = parseExpression();
-  if (position !== tokens.length || !Number.isFinite(result)) throw new Error('Invalid formula');
-  return Number(result.toFixed(6));
-};
-
-
 const nextSetNoFromList = (
   existingSets = []
 ) => {
@@ -165,18 +114,66 @@ const createEmptyHeader = () => ({
 
   quality: '',
   lasa: '',
-  totalEnds: '',
-
   cone: '',
-  partNo: '',
-
-  sizingMtr: '',
+  receivedBeam: '',
+  receivedYarn: '',
+  sizingCount: '',
+  sizingCountManual: false,
+  setType: 'REGULAR_SET',
 
   countId: '',
   tickitId: '',
 
   status: 'OPEN'
 });
+
+const normalizeQualityOptions = (source = []) => {
+  const rows = Array.isArray(source) ? source : [];
+  const seen = new Set();
+
+  return rows.reduce((options, item, index) => {
+    const quality = typeof item === 'string'
+      ? item
+      : item?.quality || item?.qualityName || item?.name || item?.description || '';
+    const value = String(quality).trim();
+    const key = value.toLowerCase();
+    if (!value || seen.has(key)) return options;
+
+    seen.add(key);
+    options.push({
+      key,
+      value,
+      label: item?.itemNo || item?.lineNo || item?.item
+        ? `Item ${item.itemNo || item.lineNo || item.item}: ${value}`
+        : `Item ${index + 1}: ${value}`,
+      lasa: item?.lasa ?? item?.lasaValue ?? '',
+      tara: item?.tara ?? item?.defaultTara ?? '',
+      part: item?.part ?? item?.defaultPart ?? '',
+      countId: item?.countId ?? item?.yarnCountId ?? item?.count?.countId ?? ''
+    });
+    return options;
+  }, []);
+};
+
+const createEmptyTaraPartRow = () => ({
+  id: `tara-part-${Date.now()}-${Math.random()}`,
+  tara: '',
+  part: '',
+  usedMeasure: '',
+});
+
+const parseTaraPartDetails = details => {
+  if (!details) return [createEmptyTaraPartRow()];
+  try {
+    const rows = typeof details === 'string' ? JSON.parse(details) : details;
+    return Array.isArray(rows) && rows.length
+      ? rows.map(row => ({ ...createEmptyTaraPartRow(), ...row }))
+      : [createEmptyTaraPartRow()];
+  } catch (error) {
+    console.error('Could not restore tara / part details:', error);
+    return [createEmptyTaraPartRow()];
+  }
+};
 
 const SIZING_SET_DRAFT_KEY = 'textile_sizing_set_draft';
 
@@ -262,6 +259,11 @@ export const SizingSetsView = () => {
   const [loadingOrderDetails, setLoadingOrderDetails] =
     useState(false);
 
+  const [orderQualityOptions, setOrderQualityOptions] =
+    useState(() => normalizeQualityOptions(
+      initialDraft?.header?.quality ? [initialDraft.header.quality] : []
+    ));
+
   /* =========================================================
      ISSUE YARN STATE
   ========================================================= */
@@ -304,14 +306,11 @@ export const SizingSetsView = () => {
   const [header, setHeader] =
     useState(() => initialDraft?.header || createEmptyHeader());
 
-  useEffect(() => {
-    const calculatedEnds = totalEndsFromQuality(header.quality);
-    if (calculatedEnds && calculatedEnds !== String(header.totalEnds)) {
-      setHeader(prev => ({ ...prev, totalEnds: calculatedEnds }));
-    }
-  }, [header.quality]);
+  const [taraPartRows, setTaraPartRows] =
+    useState(() => initialDraft?.taraPartRows || [createEmptyTaraPartRow()]);
 
-
+  const [remarks, setRemarks] = useState('');
+  const [saveConfirmationOpen, setSaveConfirmationOpen] = useState(false);
   /* =========================================================
      YARN ALLOCATION
      
@@ -333,12 +332,13 @@ export const SizingSetsView = () => {
         editorOpen,
         editingSet,
         header,
+        taraPartRows,
         yarnLines,
       }));
     } catch (error) {
       console.error('Could not save the sizing set draft:', error);
     }
-  }, [editorOpen, editingSet, header, yarnLines]);
+  }, [editorOpen, editingSet, header, taraPartRows, yarnLines]);
 
   const [editingAllocationKey, setEditingAllocationKey] =
     useState(null);
@@ -463,17 +463,6 @@ export const SizingSetsView = () => {
 
   };
 
-  const handleFormulaKeyDown = (event, field) => {
-    if (event.key !== 'Enter' || !event.currentTarget.value.trim().startsWith('=')) return;
-    event.preventDefault();
-    try {
-      updateHeader(field, String(evaluateArithmetic(event.currentTarget.value)));
-    } catch (error) {
-      addToast(error.message || 'Enter a valid arithmetic formula', 'error');
-    }
-  };
-
-
   /* =========================================================
      FILTER SIZING SETS
   ========================================================= */
@@ -563,6 +552,80 @@ export const SizingSetsView = () => {
 
   }, [yarnLines]);
 
+  const selectedCountNumber = useMemo(() => {
+    const countId = header.countId || yarnLines[0]?.countId;
+    const count = yarnCounts.find(item => String(item.countId) === String(countId));
+    return Number(count?.countNumber)
+      || Number(String(count?.countName || '').match(/\d+(?:\.\d+)?/)?.[0])
+      || 0;
+  }, [header.countId, yarnCounts, yarnLines]);
+
+  const taraPartCalculations = useMemo(() => {
+    const offset = selectedCountNumber < 40 ? 3000 : 4000;
+    const netConeWeight = Number(header.cone) || totals.weightKg;
+    const baseMeasure = netConeWeight > 0 && selectedCountNumber > 0
+      ? (selectedCountNumber * netConeWeight * 1693.33) - offset
+      : 0;
+    return taraPartRows.reduce((rows, row, index) => {
+      const tara = Number(row.tara);
+      const part = Number(row.part);
+      const startingMeasure = index === 0 || header.setType !== 'SPLIT_SET'
+        ? baseMeasure
+        : rows[index - 1].remainingMeasure;
+      const totalEnds = tara > 0 && part > 0 ? tara * part : 0;
+      const availableMeasurePerPart = part > 0
+        ? Math.round((startingMeasure / part) / 100) * 100
+        : 0;
+      const usedMeasureValue = Number(row.usedMeasure);
+      const remainingMeasure = startingMeasure - (usedMeasureValue > 0 && part > 0 ? usedMeasureValue * part : 0);
+      const sizingOutputMeters = usedMeasureValue > 0 && part > 0
+        ? usedMeasureValue * part
+        : 0;
+
+      rows.push({
+        ...row,
+        rowNo: index + 1,
+        startingMeasure,
+        totalEnds,
+        availableMeasurePerPart,
+        usedMeasure: row.usedMeasure ?? '',
+        remainingMeasure,
+        sizingOutputMeters,
+      });
+      return rows;
+    }, []);
+  }, [header.cone, header.setType, taraPartRows, selectedCountNumber, totals.weightKg]);
+
+  const taraPartTotals = useMemo(() => taraPartCalculations.reduce((sum, row) => ({
+    totalEnds: sum.totalEnds + (row.totalEnds || 0),
+    totalPart: sum.totalPart + (Number(row.part) || 0),
+    totalTara: sum.totalTara + (Number(row.tara) || 0),
+    sizingMeter: sum.sizingMeter + (row.sizingOutputMeters || 0),
+    finalRemainingMeasure: row.remainingMeasure,
+  }), { totalEnds: 0, totalPart: 0, totalTara: 0, sizingMeter: 0, finalRemainingMeasure: 0 }), [taraPartCalculations]);
+
+  const requiredTara = header.setType === 'SPLIT_SET'
+    ? Number(taraPartCalculations[0]?.tara || 0)
+    : taraPartTotals.totalTara;
+  const summaryTara = requiredTara;
+  const assignedCones = totals.cones;
+  const taraValidation = assignedCones === requiredTara
+    ? { tone: 'success', message: `Cones assigned (${assignedCones}) exactly match the required Tara (${requiredTara}).` }
+    : assignedCones > requiredTara
+      ? { tone: 'warning', message: `Cones assigned (${assignedCones}) are MORE than required Tara (${requiredTara}). Extra cones are being allocated. Is it ok to send?` }
+      : { tone: 'warning', message: `Cones assigned (${assignedCones}) are LESS than required Tara (${requiredTara}). ${requiredTara - assignedCones} more cones are required.` };
+  const generatedRemark = taraValidation.message;
+
+  const updateTaraPartRow = (id, field, value) => {
+    setTaraPartRows(prev => prev.map(row => row.id === id ? { ...row, [field]: value } : row));
+  };
+
+  const addTaraPartRow = () => setTaraPartRows(prev => [...prev, createEmptyTaraPartRow()]);
+
+  const removeTaraPartRow = id => {
+    setTaraPartRows(prev => prev.length > 1 ? prev.filter(row => row.id !== id) : prev);
+  };
+
 
   /* =========================================================
      CREATE EDITOR
@@ -607,6 +670,9 @@ export const SizingSetsView = () => {
 
 
       setHeader(next);
+      setOrderQualityOptions([]);
+      setRemarks('');
+      setTaraPartRows([createEmptyTaraPartRow()]);
 
       /*
        * Start with NO allocation rows.
@@ -674,17 +740,14 @@ export const SizingSetsView = () => {
         lasa:
           sizingSet.lasa || '',
 
-        totalEnds:
-          sizingSet.totalEnds ?? '',
-
         cone:
           sizingSet.cone ?? '',
 
-        partNo:
-          sizingSet.partNo || '',
+        sizingCount:
+          sizingSet.sizingCount ?? '',
 
-        sizingMtr:
-          sizingSet.sizingMtr ?? '',
+        setType:
+          sizingSet.setType === 'SPLIT_SET' ? 'SPLIT_SET' : 'REGULAR_SET',
 
         countId:
           sizingSet.count?.countId || '',
@@ -696,6 +759,12 @@ export const SizingSetsView = () => {
           sizingSet.status || 'OPEN'
 
       });
+
+      setRemarks(sizingSet.remark || '');
+      setOrderQualityOptions(normalizeQualityOptions([
+        sizingSet.quality || sizingSet.order?.quality
+      ]));
+      setTaraPartRows(parseTaraPartDetails(sizingSet.taraPartDetails));
 
 
       /*
@@ -844,162 +913,95 @@ export const SizingSetsView = () => {
      ORDER CHANGE
   ========================================================= */
 
-  const handleOrderChange =
-    async orderNo => {
+  const applyQualitySelection = (qualityValue, options = orderQualityOptions) => {
+    const option = options.find(item => item.key === String(qualityValue || '').trim().toLowerCase());
+    const optionIndex = options.findIndex(item => item.key === option?.key);
+    setHeader(prev => ({
+      ...prev,
+      quality: option?.value || qualityValue || '',
+      lasa: option?.lasa ?? '',
+      countId: option?.countId || prev.countId,
+      setNo: !editingSet && options.length > 1 && optionIndex >= 0
+        ? `SET-${String(prev.orderNo.match(/\d+/)?.[0] || prev.setNo.match(/\d+/)?.[0] || '').padStart(2, '0')}${String.fromCharCode(65 + optionIndex)}`
+        : prev.setNo
+    }));
 
+    if (option?.tara || option?.part) {
+      setTaraPartRows(prev => prev.map((row, index) => index === 0
+        ? { ...row, tara: option.tara || row.tara, part: option.part || row.part }
+        : row));
+    }
+  };
+
+  const handleOrderChange = async orderNo => {
+    setHeader(prev => ({
+      ...prev,
+      orderNo,
+      orderId: '',
+      partyId: '',
+      firmName: '',
+      orderFirmName: '',
+      quality: '',
+      lasa: '',
+      cone: ''
+    }));
+    setOrderQualityOptions([]);
+
+    if (!orderNo) return;
+
+    setLoadingOrderDetails(true);
+    try {
+      const details = await api.fabricOrderDetails.getByOrderNo(orderNo);
+      const order = openOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase());
+      const rawQualityRows = details.qualities
+        || details.lineItems
+        || details.items
+        || details.orderLines
+        || order?.qualities
+        || order?.lineItems
+        || order?.items
+        || order?.orderLines
+        || (details.quality ? [details] : []);
+      const options = normalizeQualityOptions(rawQualityRows);
+      setOrderQualityOptions(options);
       setHeader(prev => ({
-
         ...prev,
-
-        orderNo,
-
-        orderId: '',
-
-        partyId: '',
-
-        firmName: '',
-        orderFirmName: '',
-
-        quality: '',
-
-        totalEnds: '',
-
-        cone: ''
-
+        orderNo: details.orderNo || orderNo,
+        orderId: details.orderId || '',
+        partyId: details.partyId || '',
+        firmName: details.customerName || '',
+        orderFirmName: details.supplierName || details.firmName || order?.supplier?.partyName || '',
+        cone: details.cone ?? prev.cone,
+        countId: details.countId || prev.countId,
+        tickitId: details.tickitId || prev.tickitId
       }));
-
-
-      if (!orderNo) {
-        return;
-      }
-
-
-      setLoadingOrderDetails(true);
-
-      try {
-
-        const details =
-          await api.fabricOrderDetails
-            .getByOrderNo(orderNo);
-
-
+      if (options.length === 1) applyQualitySelection(options[0].value, options);
+      addToast(`Order ${details.orderNo || orderNo} details loaded`, 'info');
+    } catch (err) {
+      const local = openOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase());
+      if (local) {
+        const options = normalizeQualityOptions([
+          local.quality
+            ? { ...local, quality: local.quality, countId: local.count?.countId }
+            : null
+        ]);
+        setOrderQualityOptions(options);
         setHeader(prev => ({
-
           ...prev,
-
-          orderNo:
-            details.orderNo ||
-            orderNo,
-
-          orderId:
-            details.orderId ||
-            '',
-
-          partyId:
-            details.partyId ||
-            '',
-
-          firmName:
-            details.customerName ||
-            '',
-
-          orderFirmName:
-            details.supplierName || details.firmName || openOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase())?.supplier?.partyName || '',
-
-          quality:
-            details.quality ||
-            '',
-
-          totalEnds:
-            details.totalEnds ??
-            '',
-
-          cone:
-            details.cone ??
-            prev.cone,
-
-          countId:
-            details.countId ||
-            prev.countId,
-
-          tickitId:
-            details.tickitId ||
-            prev.tickitId
-
+          orderId: local.orderId || '',
+          partyId: local.party?.partyId || '',
+          firmName: local.party?.partyName || '',
+          orderFirmName: local.supplier?.partyName || '',
+          countId: local.count?.countId || ''
         }));
-
-
-        addToast(
-          `Order ${
-            details.orderNo ||
-            orderNo
-          } details loaded`,
-          'info'
-        );
-
-      } catch (err) {
-
-        /*
-         * Local fallback
-         */
-        const local =
-          openOrders.find(
-            item =>
-              item.orderNo
-                ?.trim()
-                .toLowerCase() ===
-              orderNo
-                .trim()
-                .toLowerCase()
-          );
-
-
-        if (local) {
-
-          setHeader(prev => ({
-
-            ...prev,
-
-            orderId:
-              local.orderId || '',
-
-            partyId:
-              local.party?.partyId || '',
-
-            firmName:
-              local.party?.partyName || '',
-
-            orderFirmName:
-              local.supplier?.partyName || '',
-
-            quality:
-              local.quality || '',
-
-            countId:
-              local.count?.countId || '',
-
-            tickitId:
-              local.tickit?.tickitId || ''
-
-          }));
-
-        } else {
-
-          addToast(
-            err.message ||
-              'Could not load order details',
-            'error'
-          );
-
-        }
-
-      } finally {
-
-        setLoadingOrderDetails(false);
-
+        if (options.length === 1) applyQualitySelection(options[0].value, options);
+      } else {
+        addToast(err.message || 'Could not load order details', 'error');
       }
-
-    };
+    } finally {
+      setLoadingOrderDetails(false);
+    }
+  };
 
 
   /* =========================================================
@@ -2280,6 +2282,45 @@ export const SizingSetsView = () => {
 
   const validateNumbers =
     () => {
+      if (!header.setType) {
+        addToast('Set Type is required', 'error');
+        return false;
+      }
+
+      if (!header.countId) {
+        addToast('Yarn Count is required', 'error');
+        return false;
+      }
+
+      const selectedQuality = header.quality.trim().toLowerCase();
+      if (yarnLines.some(line => {
+        const lineQuality = String(line.quality || line.qualityName || '').trim().toLowerCase();
+        return lineQuality && lineQuality !== selectedQuality;
+      })) {
+        addToast('All allocated yarn rows must use the selected quality', 'error');
+        return false;
+      }
+
+      if (!(Number(header.cone) > 0)) {
+        addToast('Net Cone Weight must be greater than zero', 'error');
+        return false;
+      }
+
+      for (let i = 0; i < taraPartCalculations.length; i++) {
+        const row = taraPartCalculations[i];
+        if (!Number.isInteger(Number(row.tara)) || Number(row.tara) <= 0) {
+          addToast(`Pass ${i + 1}: Tara must be a positive integer`, 'error');
+          return false;
+        }
+        if (!Number.isInteger(Number(row.part)) || Number(row.part) <= 0) {
+          addToast(`Pass ${i + 1}: Part must be a positive integer`, 'error');
+          return false;
+        }
+        if (!(Number(row.usedMeasure) > 0)) {
+          addToast(`Pass ${i + 1}: Used Measure per Part must be greater than zero`, 'error');
+          return false;
+        }
+      }
 
       for (
         let i = 0;
@@ -2343,40 +2384,6 @@ export const SizingSetsView = () => {
       }
 
 
-      if (
-        header.totalEnds &&
-        Number(
-          header.totalEnds
-        ) < 0
-      ) {
-
-        addToast(
-          'Total Ends cannot be negative',
-          'error'
-        );
-
-        return false;
-
-      }
-
-
-      if (
-        header.cone &&
-        Number(
-          header.cone
-        ) < 0
-      ) {
-
-        addToast(
-          'Cone value cannot be negative',
-          'error'
-        );
-
-        return false;
-
-      }
-
-
       return true;
 
     };
@@ -2403,15 +2410,9 @@ export const SizingSetsView = () => {
   ========================================================= */
 
   const handleSubmit =
-    async event => {
+    async (event, confirmed = false) => {
 
       event.preventDefault();
-
-      if ([header.totalEnds, header.sizingMtr].some(value => String(value || '').trim().startsWith('='))) {
-        addToast('Press Enter to calculate each formula before saving', 'error');
-        return;
-      }
-
 
       /*
        * Set number.
@@ -2428,6 +2429,16 @@ export const SizingSetsView = () => {
 
         return;
 
+      }
+
+      if (!header.orderId || !header.orderNo) {
+        addToast('Order No is required', 'error');
+        return;
+      }
+
+      if (!header.quality) {
+        addToast('Quality is required', 'error');
+        return;
       }
 
 
@@ -2452,6 +2463,11 @@ export const SizingSetsView = () => {
       if (
         !validateNumbers()
       ) {
+        return;
+      }
+
+      if (!confirmed) {
+        setSaveConfirmationOpen(true);
         return;
       }
 
@@ -2496,24 +2512,31 @@ export const SizingSetsView = () => {
           header.lasa ||
           null,
 
-        totalEnds:
-          toNumberOrNull(
-            header.totalEnds
-          ),
-
         cone:
           toNumberOrNull(
             header.cone
           ),
 
-        partNo:
-          header.partNo ||
-          null,
-
-        sizingMtr:
-          toNumberOrNull(
-            header.sizingMtr
-          ),
+        setType: header.setType,
+        countId: toNumberOrNull(header.countId),
+        sizingCount: header.sizingCount || null,
+        totalEnds: toNumberOrNull(
+          header.setType === 'SPLIT_SET'
+            ? taraPartCalculations[0]?.totalEnds
+            : taraPartTotals.totalEnds
+        ),
+        sizingMeters: toNumberOrNull(taraPartTotals.sizingMeter),
+        taraPartDetails: JSON.stringify(taraPartCalculations.map(row => ({
+          rowNo: row.rowNo,
+          startingMeasure: row.startingMeasure,
+          tara: toNumberOrNull(row.tara),
+          part: toNumberOrNull(row.part),
+          totalEnds: row.totalEnds,
+          availableMeasurePerPart: row.availableMeasurePerPart,
+          usedMeasure: row.usedMeasure,
+          remainingMeasure: row.remainingMeasure,
+          sizingOutputMeters: row.sizingOutputMeters,
+        }))),
 
         /*
          * Count and Tickit are taken from the selected
@@ -2522,9 +2545,6 @@ export const SizingSetsView = () => {
          * Do not send the header IDs here because the
          * header can contain a stale/manual ID.
          */
-        countId:
-          null,
-
         tickitId:
           null,
 
@@ -2798,6 +2818,43 @@ export const SizingSetsView = () => {
           showSizingType
         />
 
+        <Modal
+          isOpen={saveConfirmationOpen}
+          onClose={() => setSaveConfirmationOpen(false)}
+          title="Confirm Sizing Set"
+        >
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div><strong>Set No:</strong> {header.setNo || '-'}</div>
+            <div><strong>Order No:</strong> {header.orderNo || '-'}</div>
+            <div><strong>Sizing Unit:</strong> {header.sizingName || sizingParties.find(party => String(party.partyId) === String(header.sizingPartyId))?.partyName || '-'}</div>
+            <div><strong>Set Type:</strong> {header.setType === 'SPLIT_SET' ? 'Split Set' : 'Regular Set'}</div>
+            <div><strong>Required Tara:</strong> {requiredTara}</div>
+            <div><strong>Assigned Cones:</strong> {assignedCones}</div>
+            <div style={{
+              padding: 10,
+              borderRadius: 6,
+              color: taraValidation.tone === 'success' ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+              background: taraValidation.tone === 'success' ? 'rgba(16, 185, 129, .1)' : 'rgba(245, 158, 11, .1)'
+            }}>
+              {taraValidation.message}
+            </div>
+            <p>Are you sure you want to save and confirm this Sizing Set record?</p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setSaveConfirmationOpen(false)}>Cancel</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setSaveConfirmationOpen(false);
+                  handleSubmit({ preventDefault: () => {} }, true);
+                }}
+              >
+                Confirm &amp; Save
+              </button>
+            </div>
+          </div>
+        </Modal>
+
 
         {/* ===================================================
             MAIN EDITOR
@@ -2993,7 +3050,6 @@ export const SizingSetsView = () => {
                         e.target.value
                       )
                     }
-                    placeholder="e.g. SET-0001"
                     style={{
                       fontWeight:
                         600,
@@ -3170,7 +3226,6 @@ export const SizingSetsView = () => {
                         e.target.value
                       )
                     }
-                    placeholder="Auto-filled from order"
                   />
 
                 </div>
@@ -3178,7 +3233,7 @@ export const SizingSetsView = () => {
 
                 <div className="form-group">
                   <label>Firm Name</label>
-                  <input type="text" className="form-control" value={header.orderFirmName || ''} readOnly placeholder="Auto-filled from order" />
+                  <input type="text" className="form-control" value={header.orderFirmName || ''} readOnly />
                 </div>
 
 
@@ -3204,6 +3259,38 @@ export const SizingSetsView = () => {
                   </select>
                 </div>
 
+                <div className="form-group">
+                  <label>Set Type *</label>
+                  <select
+                    className="form-control"
+                    value={header.setType}
+                    onChange={e => updateHeader('setType', e.target.value)}
+                    required
+                  >
+                    <option value="REGULAR_SET">Regular Set</option>
+                    <option value="SPLIT_SET">Split Set</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Yarn Count *</label>
+                  <select
+                    className="form-control"
+                    value={header.countId}
+                    onChange={e => updateHeader('countId', e.target.value)}
+                    required
+                  >
+                    <option value="">-- Select Yarn Count --</option>
+                    {yarnCounts.filter(count => count.active !== false).map(count => (
+                      <option key={count.countId} value={count.countId}>
+                        {count.countName} ({count.countNumber ?? (String(count.countName).match(/\d+(?:\.\d+)?/)?.[0] || '-')})
+                      </option>
+                    ))}
+                  </select>
+                  <small style={{ color: 'var(--text-muted)' }}>
+                    Count number: {selectedCountNumber || '-'}
+                  </small>
+                </div>
 
                 {/* QUALITY */}
 
@@ -3228,16 +3315,9 @@ export const SizingSetsView = () => {
                   <input
                     type="text"
                     className="form-control"
-                    value={
-                      header.quality ?? ''
-                    }
-                    onChange={e =>
-                      updateHeader(
-                        'quality',
-                        e.target.value
-                      )
-                    }
-                    placeholder="Auto-filled from order"
+                    value={header.quality ?? ''}
+                    onChange={e => updateHeader('quality', e.target.value)}
+                    required
                   />
 
                 </div>
@@ -3251,134 +3331,136 @@ export const SizingSetsView = () => {
                     className="form-control"
                     value={header.lasa ?? ''}
                     onChange={e => updateHeader('lasa', e.target.value)}
-                    placeholder="Enter lasa"
                   />
                 </div>
 
 
-                {/* TOTAL ENDS */}
+                {/* NET CONE WEIGHT */}
 
                 <div
                   className="form-group"
                 >
-
-                  <label>
-                    Total Ends
-                  </label>
-
-
+                  <label>Net Cone Weight (Kg)</label>
                   <input
-                    type="text"
+                    type="number"
                     inputMode="decimal"
+                    min="0"
+                    step="any"
                     className="form-control"
-                    value={
-                      header.totalEnds ?? ''
-                    }
-                    onChange={e =>
-                      updateHeader(
-                        'totalEnds',
-                        e.target.value
-                      )
-                    }
-                    onKeyDown={e => handleFormulaKeyDown(e, 'totalEnds')}
-                    placeholder="calculate or enter value"
+                    value={header.cone ?? (totals.weightKg || '')}
+                    onChange={e => updateHeader('cone', e.target.value)}
                   />
-
                 </div>
 
-
-                {/* CONE */}
-
-                <div
-                  className="form-group"
-                >
-
-                  <label>
-                    Tara
-                  </label>
-
-
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    className="form-control"
-                    value={
-                      header.cone ?? ''
-                    }
-                    onChange={e =>
-                      updateHeader(
-                        'cone',
-                        e.target.value
-                      )
-                    }
-                    onKeyDown={e => handleFormulaKeyDown(e, 'cone')}
-                    placeholder="calculate or enter value"
-                  />
-
-                </div>
-
-
-                {/* PART */}
-
-                <div
-                  className="form-group"
-                >
-
-                  <label>
-                    Part
-                  </label>
-
-
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={
-                      header.partNo ?? ''
-                    }
-                    onChange={e =>
-                      updateHeader(
-                        'partNo',
-                        e.target.value
-                      )
-                    }
-                    placeholder="e.g. Part 1"
-                  />
-
-                </div>
-
-
-                {/* SIZING METER */}
-
-                <div
-                  className="form-group"
-                >
-
-                  <label>
-                    Sizing Meter
-                  </label>
-
-
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    className="form-control"
-                    value={
-                      header.sizingMtr ?? ''
-                    }
-                    onChange={e =>
-                      updateHeader(
-                        'sizingMtr',
-                        e.target.value
-                      )
-                    }
-                    onKeyDown={e => handleFormulaKeyDown(e, 'sizingMtr')}
-                    placeholder="calculate or enter value"
-                  />
-
+                <div className="form-group">
+                  <label>Sizing Count</label>
+                  <div className="form-control" style={{ background: 'var(--surface-muted)', fontWeight: 600 }}>
+                    {header.sizingCount || 'Pending Inward'}
+                  </div>
                 </div>
 
               </div>
 
+            </div>
+
+            <div className="section-card" style={{ marginTop: 20 }}>
+              <div className="section-card-header">
+                <div className="section-card-title">
+                  <Calculator size={20} color="var(--accent-emerald)" />
+                  <h3>Tara / Part Details</h3>
+                  <span className="badge badge-info">{taraPartRows.length} Rows</span>
+                </div>
+                <button type="button" className="btn btn-primary" onClick={addTaraPartRow}>
+                  <Plus size={16} /> Add Row
+                </button>
+              </div>
+              <div className="table-responsive" style={{ marginTop: 12 }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Pass / Row No</th>
+                      <th>Starting Measure (m)</th>
+                      <th>Tara</th>
+                      <th>Part</th>
+                      <th>Total Ends</th>
+                      <th>Available Measure / Part (m)</th>
+                      <th>Used Measure / Part (m)</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {taraPartCalculations.map(row => (
+                      <tr key={row.id}>
+                        <td>{row.rowNo}</td>
+                        <td>{row.startingMeasure ? row.startingMeasure.toFixed(3) : '0'}</td>
+                        <td>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            className="form-control"
+                            value={row.tara}
+                            onChange={e => updateTaraPartRow(row.id, 'tara', e.target.value)}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            className="form-control"
+                            value={row.part}
+                            onChange={e => updateTaraPartRow(row.id, 'part', e.target.value)}
+                          />
+                        </td>
+                        <td>
+                          <input className="form-control" value={row.totalEnds ?? ''} readOnly />
+                        </td>
+                        <td>
+                          <input className="form-control" value={row.availableMeasurePerPart ?? 0} readOnly />
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="form-control"
+                            value={row.usedMeasure ?? ''}
+                            onChange={e => updateTaraPartRow(row.id, 'usedMeasure', e.target.value)}
+                          />
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            style={{ color: 'var(--accent-rose)' }}
+                            onClick={() => removeTaraPartRow(row.id)}
+                            disabled={taraPartRows.length === 1}
+                            title="Delete row"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th>Summary</th>
+                      <th />
+                      <th>{summaryTara || ''}</th>
+                      <th>{taraPartTotals.totalPart || ''}</th>
+                      <th>{taraPartTotals.totalEnds || ''}</th>
+                      <th />
+                      <th />
+                      <th />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <div style={{ color: 'var(--text-muted)', fontSize: '.8rem', marginTop: 8 }}>
+                Starting measure and remaining measure update reactively. Split Set rows carry the previous row's remaining measure forward.
+              </div>
             </div>
 
 
@@ -3926,6 +4008,31 @@ export const SizingSetsView = () => {
 
               </div>
 
+            </div>
+
+            <div className="section-card" style={{ marginTop: 20 }}>
+              <div className="section-card-header">
+                <div className="section-card-title">
+                  <FileText size={20} color="var(--primary-blue)" />
+                  <h3>Remarks</h3>
+                </div>
+              </div>
+              <div style={{
+                marginTop: 12,
+                padding: 10,
+                borderRadius: 6,
+                color: taraValidation.tone === 'success' ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+                background: taraValidation.tone === 'success' ? 'rgba(16, 185, 129, .1)' : 'rgba(245, 158, 11, .1)'
+              }}>
+                {generatedRemark}
+              </div>
+              <textarea
+                className="form-control"
+                rows="6"
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+                style={{ marginTop: 10, width: '100%', minHeight: 140, resize: 'vertical' }}
+              />
             </div>
 
           </form>

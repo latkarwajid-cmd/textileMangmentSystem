@@ -14,6 +14,7 @@ export const YarnCountsView = () => {
   const [editingCount, setEditingCount] = useState(null);
   const [formData, setFormData] = useState({
     countName: '',
+    countNumber: '',
     countType: 'COTTON',
     description: '',
   });
@@ -41,6 +42,7 @@ export const YarnCountsView = () => {
     setEditingCount(null);
     setFormData({
       countName: '',
+      countNumber: '',
       countType: 'COTTON',
       description: '',
     });
@@ -51,6 +53,7 @@ export const YarnCountsView = () => {
     setEditingCount(count);
     setFormData({
       countName: count.countName || '',
+      countNumber: count.countNumber ?? '',
       countType: count.countType || 'COTTON',
       description: count.description || '',
     });
@@ -132,6 +135,7 @@ export const YarnCountsView = () => {
               <tr>
                 <th>ID</th>
                 <th>Count Name</th>
+                <th>Count Number</th>
                 <th>Count Type</th>
                 <th>Description</th>
                 <th>Status</th>
@@ -141,13 +145,13 @@ export const YarnCountsView = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '32px' }}>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '32px' }}>
                     <div className="spinner" style={{ margin: '0 auto' }}></div>
                   </td>
                 </tr>
               ) : filteredCounts.length === 0 ? (
                 <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
                     No yarn counts found. Add your first count above.
                   </td>
                 </tr>
@@ -158,6 +162,7 @@ export const YarnCountsView = () => {
                     <td style={{ fontWeight: 600, color: 'var(--accent-emerald)' }}>
                       {count.countName}
                     </td>
+                    <td>{count.countNumber}</td>
                     <td>
                       <span className="badge badge-info">{count.countType || 'Standard'}</span>
                     </td>
@@ -224,6 +229,20 @@ export const YarnCountsView = () => {
                 <option value="VISCOSE">Viscose</option>
                 <option value="OTHER">Other</option>
               </select>
+            </div>
+
+            <div className="form-group">
+              <label>Count Number *</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="form-control"
+                value={formData.countNumber}
+                onChange={(e) => setFormData({ ...formData, countNumber: e.target.value })}
+                placeholder="e.g. 30"
+                required
+              />
             </div>
 
             <div className="form-group col-span-2">

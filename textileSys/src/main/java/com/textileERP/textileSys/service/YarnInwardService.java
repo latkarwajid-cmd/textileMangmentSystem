@@ -64,6 +64,32 @@ public class YarnInwardService {
                 .toList();
     }
 
+    public List<YarnInward> getYarnInwardReport(
+            Long firmId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long partyId,
+            Long countId) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("fromDate cannot be later than toDate");
+        }
+        return getAllYarnInwards().stream()
+                .filter(inward -> fromDate == null || (inward.getInwardDate() != null && !inward.getInwardDate().isBefore(fromDate)))
+                .filter(inward -> toDate == null || (inward.getInwardDate() != null && !inward.getInwardDate().isAfter(toDate)))
+                .filter(inward -> partyId == null || (inward.getSupplier() != null && partyId.equals(inward.getSupplier().getPartyId())))
+                .filter(inward -> firmId == null
+                        || (inward.getOrder() != null
+                        && inward.getOrder().getSupplier() != null
+                        && firmId.equals(inward.getOrder().getSupplier().getPartyId())))
+                .filter(inward -> countId == null || (inward.getCount() != null && countId.equals(inward.getCount().getCountId())))
+                .sorted((first, second) -> {
+                    if (first.getInwardDate() == null) return 1;
+                    if (second.getInwardDate() == null) return -1;
+                    return second.getInwardDate().compareTo(first.getInwardDate());
+                })
+                .toList();
+    }
+
     private Set<Long> findInactiveGeneratedInventoryIds(List<YarnInward> inwards) {
         Set<Long> inactiveIds = new HashSet<>();
         Map<String, List<Long>> idsByBillNo = inwards.stream()

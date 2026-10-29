@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class YarnCountDto {
     private String countName;
+    private Integer countNumber;
     private String countType;
     private String description;
 }

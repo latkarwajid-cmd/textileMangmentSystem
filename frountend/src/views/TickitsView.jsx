@@ -11,7 +11,7 @@ import {
 import { Modal } from '../components/Modal';
 
 const TickitsView = () => {
-  const { addToast, refreshMasters } = useApp();
+  const { addToast, refreshMasters, parties } = useApp();
 
   const [tickits, setTickits] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -21,7 +21,8 @@ const TickitsView = () => {
   const [editingTickit, setEditingTickit] = useState(null);
 
   const [formData, setFormData] = useState({
-    tickitName: ''
+    tickitName: '',
+    partyId: ''
   });
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -65,7 +66,8 @@ const TickitsView = () => {
     setEditingTickit(null);
 
     setFormData({
-      tickitName: ''
+      tickitName: '',
+      partyId: parties[0]?.partyId ?? ''
     });
 
     setIsModalOpen(true);
@@ -79,7 +81,8 @@ const TickitsView = () => {
     setEditingTickit(tickit);
 
     setFormData({
-      tickitName: tickit?.tickitName || ''
+      tickitName: tickit?.tickitName || '',
+      partyId: tickit?.party?.partyId ?? ''
     });
 
     setIsModalOpen(true);
@@ -105,7 +108,8 @@ const TickitsView = () => {
 
     try {
       const payload = {
-        tickitName
+        tickitName,
+        partyId: Number(formData.partyId)
       };
 
       if (editingTickit) {
@@ -136,7 +140,8 @@ const TickitsView = () => {
       setEditingTickit(null);
 
       setFormData({
-        tickitName: ''
+        tickitName: '',
+        partyId: ''
       });
 
       await fetchTickits();
@@ -308,6 +313,10 @@ const TickitsView = () => {
                 </th>
 
                 <th>
+                  Party
+                </th>
+
+                <th>
                   Status
                 </th>
 
@@ -332,7 +341,7 @@ const TickitsView = () => {
                 <tr>
 
                   <td
-                    colSpan="4"
+                    colSpan="5"
                     style={{
                       textAlign: 'center',
                       padding: '32px'
@@ -357,7 +366,7 @@ const TickitsView = () => {
                 <tr>
 
                   <td
-                    colSpan="4"
+                    colSpan="5"
                     style={{
                       textAlign: 'center',
                       padding: '32px',
@@ -400,6 +409,8 @@ const TickitsView = () => {
                           tickit.tickitName
                         }
                       </td>
+
+                      <td>{tickit.party?.partyName || '-'}</td>
 
                       <td>
 
@@ -525,6 +536,23 @@ const TickitsView = () => {
 
             <div className="form-group col-span-2">
 
+              <label>Party *</label>
+              <select
+                className="form-control"
+                value={formData.partyId}
+                onChange={(e) => setFormData({ ...formData, partyId: e.target.value })}
+                required
+              >
+                <option value="">-- Select Party --</option>
+                {parties.map((party) => (
+                  <option key={party.partyId} value={party.partyId}>{party.partyName}</option>
+                ))}
+              </select>
+
+            </div>
+
+            <div className="form-group col-span-2">
+
               <label>
                 Tickit Name *
               </label>
@@ -571,10 +599,13 @@ const TickitsView = () => {
             <button
               type="submit"
               className="btn btn-primary"
+              disabled={parties.length === 0}
             >
 
               {
-                editingTickit
+                parties.length === 0
+                  ? 'Add a Party First'
+                  : editingTickit
                   ? 'Update Tickit'
                   : 'Create Tickit'
               }

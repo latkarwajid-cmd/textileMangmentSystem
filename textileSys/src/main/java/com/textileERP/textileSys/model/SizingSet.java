@@ -98,6 +98,12 @@ public class SizingSet {
     @Column(name = "sizing_mtr", precision = 14, scale = 3)
     private BigDecimal sizingMtr;
 
+    @Column(name = "tara_part_details", columnDefinition = "TEXT")
+    private String taraPartDetails;
+
+    @Column(name = "set_type", length = 30, nullable = false)
+    private String setType = "REGULAR_SET";
+
     @Column(name = "sizing_received_khard", precision = 14, scale = 3)
     private BigDecimal sizingReceivedKhart;
 

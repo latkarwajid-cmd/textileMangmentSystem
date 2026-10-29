@@ -23,6 +23,9 @@ import { FabricInwardFromWeaverView } from './views/FabricInwardFromWeaverView';
 import { FabricProcessingIssueView } from './views/FabricProcessingIssueView';
 import { FabricInwardFromProcessView } from './views/FabricInwardFromProcessView';
 import { YarnReportView } from './views/YarnReportView';
+import { YarnInwardReportView } from './views/YarnInwardReportView';
+import { SizingSetReportView } from './views/SizingSetReportView';
+import { PendingSizingSetsReportView } from './views/PendingSizingSetsReportView';
 import { FabricDispatchView } from './views/FabricDispatchView';
 import { LoginView } from './views/LoginView';
 import { api } from './services/api';
@@ -61,6 +64,9 @@ const MainContent = ({ onLogout }) => {
     ['fabric-processing-issue', <FabricProcessingIssueView />],
     ['fabric-inward-from-process', <FabricInwardFromProcessView />],
     ['yarn-report', <YarnReportView />],
+    ['yarn-inward-report', <YarnInwardReportView />],
+    ['sizing-set-report', <SizingSetReportView />],
+    ['pending-sizing-sets-report', <PendingSizingSetsReportView />],
     ['fabric-dispatch', <FabricDispatchView />],
   ];
   const activeView = views.find(([tab]) => tab === currentTab)?.[1] || null;
