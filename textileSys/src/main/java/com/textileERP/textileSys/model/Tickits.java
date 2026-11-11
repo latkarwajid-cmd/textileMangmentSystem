@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.NotFound;
+import org.hibernate.annotations.NotFoundAction;
 
 @Entity
 @Data
@@ -27,6 +29,7 @@ public class Tickits {
 //
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "party_id", nullable = false)
+    @NotFound(action = NotFoundAction.IGNORE)
     private Parties party;
 
     @Column(name = "active")

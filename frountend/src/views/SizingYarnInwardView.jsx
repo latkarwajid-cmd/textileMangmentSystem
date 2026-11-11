@@ -43,6 +43,55 @@ const getLegacyIssuedValues = remark => {
   };
 };
 
+const getNumericCount = value => {
+  const match = String(value ?? '').match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : null;
+};
+
+const parseMultipleTypeDetails = details => {
+  try {
+    const rows = Array.isArray(details) ? details : JSON.parse(details || '[]');
+    return Array.isArray(rows) ? rows.filter(row => row && row.countId != null) : [];
+  } catch {
+    return [];
+  }
+};
+
+const getSavedSizingCountForCount = (details, countId) => {
+  const value = parseMultipleTypeDetails(details)
+    .find(row => String(row.countId) === String(countId || ''))?.sizingCount;
+  return value == null || value === '' ? null : Number(value);
+};
+
+const parseTaraPartRows = details => {
+  try {
+    const rows = Array.isArray(details) ? details : JSON.parse(details || '[]');
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+};
+
+const getMeasureEndsProduct = (details, totalEnds, fallbackMeasure, setType) => {
+  if (setType === 'SPLIT_SET' || setType === 'MULTIPLE_TYPE') {
+    try {
+      const rows = Array.isArray(details) ? details : JSON.parse(details || '[]');
+      if (Array.isArray(rows) && rows.length) {
+        const product = rows.reduce((sum, row) => {
+          const usedMeasure = Number(row.usedMeasure) || 0;
+          const ends = Number(row.totalEnds) || (Number(row.tara) * Number(row.part)) || 0;
+          return sum + usedMeasure * ends;
+        }, 0);
+        if (product > 0) return product;
+      }
+    } catch {
+      // Fall back to the set's aggregate measure for older sizing sets.
+    }
+  }
+
+  return (Number(fallbackMeasure) || 0) * (Number(totalEnds) || 0);
+};
+
 export const SizingYarnInwardView = () => {
   const { currentTab, parties, fabricOrders, tickits, yarnCounts, sizingUnits, yarnStorageLocations, addToast } = useApp();
   const [inwardList, setInwardList] = useState([]);
@@ -52,9 +101,16 @@ export const SizingYarnInwardView = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [countWarning, setCountWarning] = useState(null);
   const [formData, setFormData] = useState({
     sizingSetId: '1',
     setNo: '',
+    setType: 'REGULAR_SET',
+    sizingMeasureEndsProduct: '',
+    totalEnds: 0,
+    taraPartDetails: [],
+    multipleTypeDetails: [],
+    issuedYarnByCount: [],
     orderNo: '',
     orderId: '',
     sizingId: '',
@@ -62,8 +118,6 @@ export const SizingYarnInwardView = () => {
     countId: '',
     tickitId: '',
     partyId: '',
-    bags: '',
-    weightKg: '',
     remark: '',
     reconciliation: { totalIssuedBags: '', emptyConeTareGrams: '60', conesPerBag: '32', issuedGrossWeight: '' },
     balanceReturns: [],
@@ -103,9 +157,16 @@ export const SizingYarnInwardView = () => {
 
   const openCreateModal = () => {
     setEditingItem(null);
+    setCountWarning(null);
     setFormData({
       sizingSetId: '1',
       setNo: '',
+      setType: 'REGULAR_SET',
+      sizingMeasureEndsProduct: '',
+      totalEnds: 0,
+      taraPartDetails: [],
+      multipleTypeDetails: [],
+      issuedYarnByCount: [],
       orderNo: '',
       orderId: '',
       sizingId: sizingUnits.length > 0 ? sizingUnits[0].sizingId : '',
@@ -113,8 +174,6 @@ export const SizingYarnInwardView = () => {
       countId: yarnCounts.length > 0 ? yarnCounts[0].countId : '',
       tickitId: tickits.length > 0 ? tickits[0].tickitId : '',
       partyId: parties.length > 0 ? parties[0].partyId : '',
-      bags: '',
-      weightKg: '',
       remark: '',
       reconciliation: { totalIssuedBags: '', emptyConeTareGrams: '60', conesPerBag: '32', issuedGrossWeight: '' },
       balanceReturns: [createEmptyReturnRow(1)],
@@ -122,12 +181,32 @@ export const SizingYarnInwardView = () => {
     setIsModalOpen(true);
   };
 
-  const openEditModal = (item) => {
+  const openEditModal = async (item) => {
     setEditingItem(item);
+    setCountWarning(null);
     const legacyIssued = getLegacyIssuedValues(item.remark);
+    let lookup = {};
+    if (item.sizingSet?.sizingSetId) {
+      try {
+        lookup = await api.sizingSets.getInwardLookup(item.sizingSet.sizingSetId);
+      } catch {
+        // Existing inward details still load if the set lookup is unavailable.
+      }
+    }
     setFormData({
       sizingSetId: item.sizingSet?.sizingSetId || '1',
       setNo: item.sizingSet?.setNo || '',
+      setType: lookup?.setType || item.sizingSet?.setType || 'REGULAR_SET',
+      sizingMeasureEndsProduct: getMeasureEndsProduct(
+        lookup?.taraPartDetails ?? item.sizingSet?.taraPartDetails,
+        lookup?.totalEnds ?? item.sizingSet?.totalEnds,
+        lookup?.sizingMeters ?? item.sizingSet?.sizingMeters ?? item.sizingSet?.sizingMtr,
+        lookup?.setType || item.sizingSet?.setType
+      ),
+      totalEnds: lookup?.totalEnds ?? item.sizingSet?.totalEnds ?? 0,
+      taraPartDetails: lookup?.taraPartDetails ?? item.sizingSet?.taraPartDetails ?? [],
+      multipleTypeDetails: parseMultipleTypeDetails(lookup?.multipleTypeDetails ?? item.sizingSet?.multipleTypeDetails),
+      issuedYarnByCount: lookup?.issuedYarnByCount || [],
       orderNo: item.order?.orderNo || '',
       orderId: item.order?.orderId || '',
       sizingId: item.sizingUnit?.sizingId || '',
@@ -135,8 +214,6 @@ export const SizingYarnInwardView = () => {
       countId: item.count?.countId || '',
       tickitId: item.tickit?.tickitId || '',
       partyId: item.party?.partyId || '',
-      bags: item.bags || '',
-      weightKg: item.weightKg || '',
       remark: getReturnRemark(item.remark),
       reconciliation: {
         totalIssuedBags: item.issuedBags ?? legacyIssued.issuedBags,
@@ -167,25 +244,104 @@ export const SizingYarnInwardView = () => {
     setIsModalOpen(true);
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (e, allowCountMismatch = false) => {
+    e?.preventDefault();
     try {
       const returnRows = formData.balanceReturns?.filter(row => row.returnedWeightKg || row.bagsReturned || row.conesReturned) || [];
+      if (!returnRows.length) {
+        addToast('Enter returned bags, cones, or weight in a return row before saving', 'error');
+        return;
+      }
+      if (formData.setType === 'MULTIPLE_TYPE' && returnRows.some(row => !row.countId)) {
+        addToast('Select the yarn count for every return row in a Multiple Type set', 'error');
+        return;
+      }
       const issuedBags = Number(formData.reconciliation?.totalIssuedBags) || 0;
-      const returnedBags = returnRows.reduce((sum, row) => sum + (Number(row.bagsReturned) || 0), 0);
+      const returnedBags = reconciliationSummary.returnedBags;
       if (returnedBags > issuedBags) {
         addToast(`Returned bags cannot exceed issued bags (${issuedBags})`, 'error');
         return;
       }
-      const rowsToSave = returnRows.length ? returnRows : [{ countId: formData.countId, tickitId: formData.tickitId, bagsReturned: formData.bags, returnedWeightKg: formData.weightKg, itemType: 'Full Bag', destinationWarehouse: 'Main Raw Yarn Warehouse', remark: formData.remark }];
-      const makePayload = row => ({
+      const incompleteReturnWeight = returnRows.some(row =>
+        (row.bagsReturned !== '' && row.bagsReturned != null
+          || row.conesReturned !== '' && row.conesReturned != null)
+        && (row.returnedWeightKg === '' || row.returnedWeightKg == null)
+      );
+      if (incompleteReturnWeight) {
+        addToast('Enter Returned Wt (Kg) for each return row with bags or cones before saving', 'error');
+        return;
+      }
+      const countCalculationsReady = formData.setType === 'MULTIPLE_TYPE'
+        ? multipleSizingCounts.length > 0 && multipleSizingCounts.every(item => item.sizingCount != null)
+        : calculatedSizingCount != null;
+      if (!countCalculationsReady) {
+        addToast(formData.setType === 'MULTIPLE_TYPE'
+          ? 'Enter Tara / Part used measures for every pattern count and return weights to calculate each Sizing Count'
+          : 'Enter the return weight to calculate Sizing Count before saving', 'error');
+        return;
+      }
+      if (!allowCountMismatch) {
+        if (formData.setType === 'MULTIPLE_TYPE') {
+          const mismatches = multipleSizingCounts.map(item => {
+            const selectedCount = getNumericCount(item.countName);
+            return selectedCount == null || Math.abs(item.sizingCount - selectedCount) <= 0.5
+              ? null
+              : { countName: item.countName, selectedCount, calculatedCount: item.sizingCount, difference: Math.abs(item.sizingCount - selectedCount) };
+          }).filter(Boolean);
+          if (mismatches.length) {
+            setCountWarning({ multiple: true, mismatches });
+            return;
+          }
+        } else {
+          const calculatedCount = calculatedSizingCount;
+          const selectedCount = getNumericCount(yarnCounts.find(count => String(count.countId) === String(formData.countId))?.countName);
+          if (calculatedCount !== null && selectedCount !== null && Math.abs(calculatedCount - selectedCount) > 0.5) {
+            setCountWarning({ selectedCount, calculatedCount, difference: Math.abs(calculatedCount - selectedCount) });
+            return;
+          }
+        }
+      }
+      setCountWarning(null);
+      const rowsToSave = returnRows;
+      const multipleTypeDetailsToSave = formData.setType === 'MULTIPLE_TYPE'
+        ? multiplePatternRows.map(patternRow => {
+          const result = multipleSizingCounts.find(item => String(item.countId) === String(patternRow.countId));
+          return {
+            ...patternRow,
+            sizingCount: result?.sizingCount?.toFixed(2) ?? null,
+            allocatedEnds: result?.allocatedEnds ?? null,
+            issuedWeightKg: result?.issuedWeight ?? null,
+            returnedWeightKg: result?.returnedWeight ?? null,
+            netYarnConsumedKg: result?.netYarnConsumed ?? null,
+          };
+        })
+        : null;
+      let availableTickits = tickits;
+      try {
+        const latestTickits = await api.tickits.getAll();
+        if (Array.isArray(latestTickits)) availableTickits = latestTickits;
+      } catch {
+        // Use the already loaded master list if refreshing it fails.
+      }
+      const validTickitIds = new Set(availableTickits.map(tickit => String(tickit.tickitId)));
+      const submittedTickitIds = rowsToSave.map(row => row.tickitId || formData.tickitId).filter(Boolean);
+      const missingTickitIds = [...new Set(submittedTickitIds.map(String).filter(id => !validTickitIds.has(id)))];
+      if (missingTickitIds.length) {
+        addToast(`Tickit ${missingTickitIds.join(', ')} is missing from Tickits Master. Saving the return without that Tickit link.`, 'warning');
+      }
+      const makePayload = row => {
+        const requestedTickitId = row.tickitId || formData.tickitId;
+        const validTickitId = requestedTickitId && validTickitIds.has(String(requestedTickitId))
+          ? Number(requestedTickitId)
+          : null;
+        return ({
         sizingSetId: formData.sizingSetId ? Number(formData.sizingSetId) : null,
         orderNo: formData.orderNo || null,
         orderId: formData.orderId ? Number(formData.orderId) : null,
         sizingId: formData.sizingId ? Number(formData.sizingId) : null,
         inwardDate: formData.inwardDate,
-        countId: row.countId ? Number(row.countId) : (formData.countId ? Number(formData.countId) : null),
-        tickitId: row.tickitId ? Number(row.tickitId) : (formData.tickitId ? Number(formData.tickitId) : null),
+        countId: row.countId ? Number(row.countId) : (formData.setType === 'MULTIPLE_TYPE' ? null : (formData.countId ? Number(formData.countId) : null)),
+        tickitId: validTickitId,
         partyId: formData.partyId ? Number(formData.partyId) : null,
         bags: row.bagsReturned ? Number(row.bagsReturned) : null,
         weightKg: row.returnedWeightKg ? Number(row.returnedWeightKg) : null,
@@ -198,14 +354,22 @@ export const SizingYarnInwardView = () => {
         issuedCones: reconciliationSummary.issuedCones ? Number(reconciliationSummary.issuedCones) : null,
         issuedGrossWeight: formData.reconciliation.issuedGrossWeight ? Number(formData.reconciliation.issuedGrossWeight) : null,
         emptyConeTareGrams: formData.reconciliation.emptyConeTareGrams ? Number(formData.reconciliation.emptyConeTareGrams) : null,
+        netYarnConsumedKg: reconciliationSummary.consumed,
+        sizingCount: sizingCountForSave?.toFixed(2) || null,
+        multipleTypeDetails: multipleTypeDetailsToSave ? JSON.stringify(multipleTypeDetailsToSave) : null,
         remark: row.remark || formData.remark || null,
       });
+      };
 
       if (editingItem) {
         await api.sizingYarnInward.update(editingItem.sizingInwardId, makePayload(rowsToSave[0]));
         addToast('Sizing Yarn Inward updated successfully', 'success');
       } else {
-        await Promise.all(rowsToSave.map(row => api.sizingYarnInward.create(makePayload(row))));
+        // Each create also updates its linked Sizing Set. Save rows in order
+        // so concurrent transactions do not lock the same sizing_sets row.
+        for (const row of rowsToSave) {
+          await api.sizingYarnInward.create(makePayload(row));
+        }
         addToast('Sizing Yarn Inward recorded successfully', 'success');
       }
       setIsModalOpen(false);
@@ -229,9 +393,10 @@ export const SizingYarnInwardView = () => {
   const selectedOrder = fabricOrders.find(order => String(order.orderId) === String(formData.orderId));
 
   const handleSizingSetChange = async sizingSetId => {
+    setCountWarning(null);
     const selectedSet = sizingSets.find(set => String(set.sizingSetId) === String(sizingSetId));
     if (!sizingSetId) {
-      setFormData(prev => ({ ...prev, sizingSetId: '', setNo: '' }));
+      setFormData(prev => ({ ...prev, sizingSetId: '', setNo: '', sizingMeasureEndsProduct: '' }));
       return;
     }
     try {
@@ -245,31 +410,74 @@ export const SizingYarnInwardView = () => {
         ...prev,
         sizingSetId,
         setNo: lookup?.setNo || set.setNo || '',
+        setType: lookup?.setType || set.setType || 'REGULAR_SET',
+        sizingMeasureEndsProduct: getMeasureEndsProduct(
+          lookup?.taraPartDetails ?? set.taraPartDetails,
+          lookup?.totalEnds ?? set.totalEnds,
+          lookup?.sizingMeters ?? set.sizingMeters ?? set.sizingMtr,
+          lookup?.setType ?? set.setType
+        ),
+        totalEnds: lookup?.totalEnds ?? set.totalEnds ?? 0,
+        taraPartDetails: lookup?.taraPartDetails ?? set.taraPartDetails ?? [],
+        multipleTypeDetails: parseMultipleTypeDetails(lookup?.multipleTypeDetails ?? set.multipleTypeDetails),
+        issuedYarnByCount: Array.isArray(lookup?.issuedYarnByCount) ? lookup.issuedYarnByCount : [],
         orderNo: lookup?.orderNo || order.orderNo || prev.orderNo,
         orderId: lookup?.orderId || order.orderId || prev.orderId,
         sizingId: lookup?.sizingId || set.sizingUnit?.sizingId || prev.sizingId,
         partyId: lookup?.partyId || party.partyId || prev.partyId,
         countId: lookup?.countId || count.countId || prev.countId,
         tickitId: lookup?.tickitId || tickit.tickitId || prev.tickitId,
-        bags: lookup?.issuedBags || prev.bags,
-        weightKg: lookup?.issuedWeightKg || prev.weightKg,
         reconciliation: { ...prev.reconciliation, totalIssuedBags: lookup?.issuedBags || prev.reconciliation.totalIssuedBags, issuedGrossWeight: lookup?.issuedWeightKg || prev.reconciliation.issuedGrossWeight },
-        balanceReturns: (prev.balanceReturns?.length ? prev.balanceReturns : [createEmptyReturnRow(1)]).map(row => ({ ...row, countId: lookup?.countId || count.countId || row.countId, tickitId: lookup?.tickitId || tickit.tickitId || row.tickitId, countAndTicket: lookup?.countAndTicket || row.countAndTicket }))
+        balanceReturns: (prev.balanceReturns?.length ? prev.balanceReturns : [createEmptyReturnRow(1)]).map(row => ({
+          ...row,
+          countId: lookup?.countId || count.countId || row.countId,
+          tickitId: lookup?.tickitId || tickit.tickitId || row.tickitId,
+          countAndTicket: lookup?.countAndTicket || row.countAndTicket,
+          bagsReturned: '',
+          conesReturned: '',
+          returnedWeightKg: '',
+        }))
       }));
     } catch {
       addToast('Could not load sizing set details', 'error');
     }
   };
 
-  const updateReturnRow = (id, field, value) => setFormData(prev => {
-    if (field !== 'bagsReturned') return { ...prev, balanceReturns: prev.balanceReturns.map(row => row.id === id ? { ...row, [field]: value } : row) };
-    const issuedBags = Number(prev.reconciliation?.totalIssuedBags) || 0;
-    const otherReturnedBags = prev.balanceReturns.reduce((sum, row) => row.id === id ? sum : sum + (Number(row.bagsReturned) || 0), 0);
-    const maxForRow = Math.max(0, issuedBags - otherReturnedBags);
-    const numericValue = value === '' ? '' : Math.min(Math.max(Number(value) || 0, 0), maxForRow).toString();
-    return { ...prev, balanceReturns: prev.balanceReturns.map(row => row.id === id ? { ...row, bagsReturned: numericValue } : row) };
+  const updateReturnRow = (id, field, value) => {
+    setCountWarning(null);
+    return setFormData(prev => {
+      if (field !== 'bagsReturned') return { ...prev, balanceReturns: prev.balanceReturns.map(row => row.id === id ? { ...row, [field]: value } : row) };
+      const issuedBags = Number(prev.reconciliation?.totalIssuedBags) || 0;
+      const otherReturnedBags = prev.balanceReturns.reduce((sum, row) => row.id === id ? sum : sum + (Number(row.bagsReturned) || 0), 0);
+      const maxForRow = Math.max(0, issuedBags - otherReturnedBags);
+      const numericValue = value === '' ? '' : Math.min(Math.max(Number(value) || 0, 0), maxForRow).toString();
+      return { ...prev, balanceReturns: prev.balanceReturns.map(row => row.id === id ? { ...row, bagsReturned: numericValue } : row) };
+    });
+  };
+  const updateReturnCount = (rowId, countId) => {
+    const selected = multipleReturnCountOptions.find(option => String(option.countId) === String(countId));
+    setCountWarning(null);
+    setFormData(prev => ({
+      ...prev,
+      balanceReturns: prev.balanceReturns.map(row => row.id === rowId ? {
+        ...row,
+        countId: selected?.countId || '',
+        tickitId: selected?.tickitId || '',
+        countAndTicket: selected?.label || '',
+      } : row),
+    }));
+  };
+  const addReturnRow = () => setFormData(prev => {
+    const rows = prev.balanceReturns || [];
+    const previousRow = rows[rows.length - 1];
+    const nextRow = createEmptyReturnRow(
+      rows.length + 1,
+      previousRow?.countAndTicket || '',
+      previousRow?.countId || prev.countId,
+      previousRow?.tickitId || prev.tickitId
+    );
+    return { ...prev, balanceReturns: [...rows, nextRow] };
   });
-  const addReturnRow = () => setFormData(prev => ({ ...prev, balanceReturns: [...(prev.balanceReturns || []), createEmptyReturnRow((prev.balanceReturns || []).length + 1, '', prev.countId, prev.tickitId)] }));
   const removeReturnRow = id => setFormData(prev => ({ ...prev, balanceReturns: prev.balanceReturns.length === 1 ? [createEmptyReturnRow(1, '', prev.countId, prev.tickitId)] : prev.balanceReturns.filter(row => row.id !== id).map((row, index) => ({ ...row, srNo: index + 1 })) }));
 
   const reconciliationSummary = (() => {
@@ -277,12 +485,116 @@ export const SizingYarnInwardView = () => {
     const conesPerBag = Number(formData.reconciliation?.conesPerBag) || 32;
     const issuedCones = issuedBags * conesPerBag;
     const issuedGrossWeight = Number(formData.reconciliation?.issuedGrossWeight) || 0;
-    const returnedWeight = (formData.balanceReturns || []).reduce((sum, row) => sum + (Number(row.returnedWeightKg) || 0), 0);
-    const returnedBags = (formData.balanceReturns || []).reduce((sum, row) => sum + (Number(row.bagsReturned) || 0), 0);
-    const returnedCones = (formData.balanceReturns || []).reduce((sum, row) => sum + (Number(row.conesReturned) || 0), 0);
-    return { issuedBags, issuedCones, issuedGrossWeight, returnedWeight, returnedBags, returnedCones, consumed: Math.max(0, issuedGrossWeight - returnedWeight) };
+    const rows = formData.balanceReturns || [];
+    const activeRows = rows.filter(row => [row.bagsReturned, row.conesReturned, row.returnedWeightKg]
+      .some(value => value !== '' && value != null));
+    const currentReturnedWeight = activeRows.reduce((sum, row) => sum + (Number(row.returnedWeightKg) || 0), 0);
+    const currentReturnedBags = activeRows.reduce((sum, row) => sum + (Number(row.bagsReturned) || 0), 0);
+    const currentReturnedCones = activeRows.reduce((sum, row) => sum + (Number(row.conesReturned) || 0), 0);
+    const previousReturns = inwardList.filter(item =>
+      String(item.sizingSet?.sizingSetId || '') === String(formData.sizingSetId || '')
+      && String(item.sizingInwardId) !== String(editingItem?.sizingInwardId || '')
+    );
+    const previousReturnedWeight = previousReturns.reduce((sum, item) => sum + (Number(item.weightKg) || 0), 0);
+    const previousReturnedBags = previousReturns.reduce((sum, item) => sum + (Number(item.bags) || 0), 0);
+    const previousReturnedCones = previousReturns.reduce((sum, item) => sum + (Number(item.conesReturned) || 0), 0);
+    const returnedWeight = previousReturnedWeight + currentReturnedWeight;
+    const returnedBags = previousReturnedBags + currentReturnedBags;
+    const returnedCones = previousReturnedCones + currentReturnedCones;
+    const currentWeightsComplete = activeRows.length > 0
+      && activeRows.every(row => row.returnedWeightKg !== '' && row.returnedWeightKg != null);
+    const returnWeightsComplete = activeRows.length > 0 && currentWeightsComplete;
+    return {
+      issuedBags,
+      issuedCones,
+      issuedGrossWeight,
+      returnedWeight,
+      returnedBags,
+      returnedCones,
+      returnWeightsComplete,
+      consumed: Math.max(0, issuedGrossWeight - returnedWeight),
+    };
   })();
 
+  const multiplePatternRows = parseMultipleTypeDetails(formData.multipleTypeDetails);
+  const multipleRatioTotal = multiplePatternRows.reduce((sum, row) => sum + (Number(row.ratio) || 0), 0);
+  const multipleCountGroups = [...multiplePatternRows.reduce((groups, row) => {
+    const key = String(row.countId);
+    const current = groups.get(key) || { countId: key, ratio: 0, tickitId: row.tickitId || '' };
+    current.ratio += Number(row.ratio) || 0;
+    groups.set(key, current);
+    return groups;
+  }, new Map()).values()];
+  const multipleTaraRows = parseTaraPartRows(formData.taraPartDetails);
+  const previousReturnsForSet = inwardList.filter(item =>
+    String(item.sizingSet?.sizingSetId || '') === String(formData.sizingSetId || '')
+    && String(item.sizingInwardId) !== String(editingItem?.sizingInwardId || '')
+  );
+  const multipleSizingCounts = formData.setType === 'MULTIPLE_TYPE'
+    ? multipleCountGroups.map(group => {
+      const count = yarnCounts.find(item => String(item.countId) === group.countId);
+      const issued = formData.issuedYarnByCount.find(item => String(item.countId) === group.countId);
+      const allocatedEnds = multipleRatioTotal > 0
+        ? (Number(formData.totalEnds) || 0) / multipleRatioTotal * group.ratio
+        : 0;
+      const usedMeasure = multipleTaraRows
+        .filter(row => String(row.countId || '') === group.countId)
+        .reduce((sum, row) => sum + (Number(row.usedMeasure) || 0), 0);
+      const previousReturnedWeight = previousReturnsForSet
+        .filter(item => String(item.count?.countId || item.countId || '') === group.countId)
+        .reduce((sum, item) => sum + (Number(item.weightKg) || 0), 0);
+      const currentReturnedWeight = (formData.balanceReturns || [])
+        .filter(row => String(row.countId || '') === group.countId)
+        .reduce((sum, row) => sum + (Number(row.returnedWeightKg) || 0), 0);
+      const issuedWeight = Number(issued?.weightKg) || 0;
+      const returnedWeight = previousReturnedWeight + currentReturnedWeight;
+      const netYarnConsumed = Math.max(0, issuedWeight - returnedWeight);
+      const measureEndsProduct = usedMeasure * allocatedEnds;
+      const sizingCount = reconciliationSummary.returnWeightsComplete
+        && usedMeasure > 0
+        && allocatedEnds > 0
+        && netYarnConsumed > 0
+        ? measureEndsProduct / (1693.33 * netYarnConsumed)
+        : null;
+      const tickit = tickits.find(item => String(item.tickitId) === String(group.tickitId));
+      return {
+        ...group,
+        countName: count?.countName || `Count ${group.countId}`,
+        tickitName: tickit?.tickitName || '',
+        allocatedEnds,
+        usedMeasure,
+        measureEndsProduct,
+        issuedWeight,
+        returnedWeight,
+        netYarnConsumed,
+        sizingCount,
+      };
+    })
+    : [];
+
+  const multipleSizingCountEffective = (() => {
+    const valid = multipleSizingCounts.filter(item => item.sizingCount > 0 && item.ratio > 0);
+    const ratios = valid.reduce((sum, item) => sum + item.ratio, 0);
+    const inverse = valid.reduce((sum, item) => sum + item.ratio / item.sizingCount, 0);
+    return valid.length === multipleSizingCounts.length && ratios > 0 && inverse > 0
+      ? ratios / inverse
+      : null;
+  })();
+
+  const calculatedSizingCount = (() => {
+    const usedMeasureTimesEnds = Number(formData.sizingMeasureEndsProduct) || 0;
+    const netYarnConsumed = reconciliationSummary.consumed;
+    if (!reconciliationSummary.returnWeightsComplete || usedMeasureTimesEnds <= 0 || netYarnConsumed <= 0) return null;
+    return usedMeasureTimesEnds / (1693.33 * netYarnConsumed);
+  })();
+  const sizingCountForSave = formData.setType === 'MULTIPLE_TYPE'
+    ? multipleSizingCountEffective
+    : calculatedSizingCount;
+  const multipleReturnCountOptions = multipleSizingCounts.map(item => ({
+    countId: item.countId,
+    tickitId: item.tickitId,
+    label: `${item.countName}${item.tickitName ? ` / ${item.tickitName}` : ''}`,
+  }));
   const handleDelete = async () => {
     if (!itemToDelete) return;
     try {
@@ -352,6 +664,7 @@ export const SizingYarnInwardView = () => {
                 <th>Tickit</th>
                 <th>Bags</th>
                 <th>Weight (Kg)</th>
+                <th>Sizing Count</th>
                 <th>Remark</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -359,13 +672,13 @@ export const SizingYarnInwardView = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="12" style={{ textAlign: 'center', padding: '32px' }}>
+                  <td colSpan="13" style={{ textAlign: 'center', padding: '32px' }}>
                     <div className="spinner" style={{ margin: '0 auto' }}></div>
                   </td>
                 </tr>
               ) : filteredList.length === 0 ? (
                 <tr>
-                  <td colSpan="12" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
+                  <td colSpan="13" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
                     No yarn returns from sizing found. Record the first return above.
                   </td>
                 </tr>
@@ -403,6 +716,9 @@ export const SizingYarnInwardView = () => {
                     <td style={{ fontWeight: 600, color: 'var(--accent-emerald)' }}>
                       {item.weightKg ? `${item.weightKg} kg` : '-'}
                     </td>
+                    <td>{item.sizingSet?.setType === 'MULTIPLE_TYPE'
+                      ? (getSavedSizingCountForCount(item.sizingSet.multipleTypeDetails, item.count?.countId)?.toFixed(2) || '-')
+                      : (item.sizingSet?.sizingCount ? Number(item.sizingSet.sizingCount).toFixed(2) : '-')}</td>
                     <td style={{ maxWidth: '180px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {getReturnRemark(item.remark) || '-'}
                     </td>
@@ -505,60 +821,65 @@ export const SizingYarnInwardView = () => {
 
             <div className="form-group">
               <label>Yarn Count</label>
-              <select
-                className="form-control"
-                value={formData.countId}
-                onChange={(e) => setFormData({ ...formData, countId: e.target.value })}
-              >
-                <option value="">-- Select Count --</option>
-                {yarnCounts.map(c => (
-                  <option key={c.countId} value={c.countId}>
-                    {c.countName}
-                  </option>
-                ))}
-              </select>
+              {formData.setType === 'MULTIPLE_TYPE' ? (
+                <div className="form-control" style={{ background: 'var(--surface-muted)', fontWeight: 600 }}>Selected per return row</div>
+              ) : (
+                <select className="form-control" value={formData.countId} onChange={e => { setCountWarning(null); setFormData({ ...formData, countId: e.target.value }); }}>
+                  <option value="">-- Select Count --</option>
+                  {yarnCounts.map(count => <option key={count.countId} value={count.countId}>{count.countName}</option>)}
+                </select>
+              )}
             </div>
 
             <div className="form-group">
               <label>Tickit</label>
-              <select
-                className="form-control"
-                value={formData.tickitId}
-                onChange={(e) => setFormData({ ...formData, tickitId: e.target.value })}
-              >
-                <option value="">-- Select Tickit --</option>
-                {tickits.map(t => (
-                  <option key={t.tickitId} value={t.tickitId}>
-                    {t.tickitName}
-                  </option>
-                ))}
-              </select>
+              {formData.setType === 'MULTIPLE_TYPE' ? (
+                <div className="form-control" style={{ background: 'var(--surface-muted)', fontWeight: 600 }}>Selected per return row</div>
+              ) : (
+                <select className="form-control" value={formData.tickitId} onChange={e => setFormData({ ...formData, tickitId: e.target.value })}>
+                  <option value="">-- Select Tickit --</option>
+                  {tickits.map(ticket => <option key={ticket.tickitId} value={ticket.tickitId}>{ticket.tickitName}</option>)}
+                </select>
+              )}
             </div>
 
+            {formData.setType === 'MULTIPLE_TYPE' ? (
+              <div className="form-group col-span-2">
+                <label>Sizing Count by Yarn Count (Auto)</label>
+                <div className="table-responsive">
+                  <table className="data-table">
+                    <thead><tr><th>Yarn Count</th><th>Ratio</th><th>Allocated Ends</th><th>Yarn Given (Kg)</th><th>Yarn Returned (Kg)</th><th>Net Consumed (Kg)</th><th>Used Measure (m)</th><th>Sizing Count</th></tr></thead>
+                    <tbody>{multipleSizingCounts.map(item => (
+                      <tr key={item.countId}>
+                        <td>{item.countName}</td>
+                        <td>{item.ratio}</td>
+                        <td>{item.allocatedEnds.toFixed(2)}</td>
+                        <td>{item.issuedWeight.toFixed(3)}</td>
+                        <td>{item.returnedWeight.toFixed(3)}</td>
+                        <td>{item.netYarnConsumed.toFixed(3)}</td>
+                        <td>{item.usedMeasure.toFixed(3)}</td>
+                        <td>{item.sizingCount == null ? 'Enter return weights' : item.sizingCount.toFixed(2)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <small style={{ color: 'var(--text-muted)' }}>Ends per count = total ends ÷ total ratio × count ratio. Net yarn per count = issued weight − returned weight.</small>
+              </div>
+            ) : (
             <div className="form-group">
-              <label>Bags Count</label>
+              <label>Sizing Count (Auto)</label>
               <input
                 type="number"
-                step="0.001"
                 className="form-control"
-                value={formData.bags}
-                onChange={(e) => setFormData({ ...formData, bags: e.target.value })}
-                placeholder="e.g. 8"
+                value={calculatedSizingCount == null ? '' : calculatedSizingCount.toFixed(2)}
+                readOnly
+                placeholder="Enter returned weight to calculate"
               />
+              <small style={{ color: 'var(--text-muted)' }}>
+                Uses Sizing Set Used Measure / Part × Total Ends and Net Yarn Consumed after return weights are entered.
+              </small>
             </div>
-
-            <div className="form-group">
-              <label>Weight (Kg) *</label>
-              <input
-                type="number"
-                step="0.001"
-                className="form-control"
-                value={formData.weightKg}
-                onChange={(e) => setFormData({ ...formData, weightKg: e.target.value })}
-                placeholder="e.g. 400.00"
-                required
-              />
-            </div>
+            )}
 
             <div className="form-group col-span-2">
               <div className="section-card-header" style={{ background: '#fff1f2', margin: '8px 0 12px', padding: '10px 14px' }}>
@@ -577,7 +898,19 @@ export const SizingYarnInwardView = () => {
                   <tbody>{(formData.balanceReturns || []).map((row, index) => <tr key={row.id}>
                     <td>{index + 1}</td>
                     <td><select className="beam-table-input" value={row.itemType} onChange={e => updateReturnRow(row.id, 'itemType', e.target.value)}><option>Full Bag</option><option>Kharad</option></select></td>
-                    <td><input className="beam-table-input" value={row.countAndTicket} onChange={e => updateReturnRow(row.id, 'countAndTicket', e.target.value)} placeholder="Count & Ticket" /></td>
+                    <td>{formData.setType === 'MULTIPLE_TYPE' ? (
+                      <select className="beam-table-input" value={row.countId || ''} onChange={e => updateReturnCount(row.id, e.target.value)} required>
+                        <option value="">-- Select Count --</option>
+                        {row.countId && !multipleReturnCountOptions.some(option => String(option.countId) === String(row.countId)) && (
+                          <option value={row.countId}>{row.countAndTicket || `Count ${row.countId}`}</option>
+                        )}
+                        {multipleReturnCountOptions.map(option => (
+                          <option key={`${option.countId}-${option.tickitId}`} value={option.countId}>{option.label}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input className="beam-table-input" value={row.countAndTicket} onChange={e => updateReturnRow(row.id, 'countAndTicket', e.target.value)} placeholder="Count & Ticket" />
+                    )}</td>
                     <td><CalculatorInput min="0" step="0.01" className="beam-table-input" value={row.bagsReturned} onChange={value => updateReturnRow(row.id, 'bagsReturned', value)} /></td>
                     <td><CalculatorInput min="0" className="beam-table-input" value={row.conesReturned} onChange={value => updateReturnRow(row.id, 'conesReturned', value)} /></td>
                     <td><input type="number" step="0.001" min="0" className="beam-table-input" value={row.returnedWeightKg} onChange={e => updateReturnRow(row.id, 'returnedWeightKg', e.target.value)} /></td>
@@ -602,13 +935,35 @@ export const SizingYarnInwardView = () => {
             </div>
           </div>
 
+          {countWarning && (
+            <div role="alert" style={{ marginTop: 16, padding: '12px 14px', border: '1px solid #f59e0b', borderRadius: 8, background: '#fffbeb', color: '#92400e' }}>
+              {countWarning.multiple ? (
+                <>
+                  <strong>Yarn count mismatch:</strong> these issued counts differ from their calculated Sizing Counts by more than 0.50:
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 22 }}>
+                    {countWarning.mismatches.map(item => <li key={item.countName}>{item.countName}: expected {item.selectedCount}, calculated {item.calculatedCount.toFixed(2)} (difference {item.difference.toFixed(2)})</li>)}
+                  </ul>
+                  Review the values or save anyway.
+                </>
+              ) : (
+                <><strong>Yarn count mismatch:</strong> selected yarn count is {countWarning.selectedCount}, while calculated Sizing Count is {Number(countWarning.calculatedCount).toFixed(2)} (difference {Number(countWarning.difference).toFixed(2)}). The allowed difference is 0.50. Review the values or save anyway.</>
+              )}
+            </div>
+          )}
+
           <div className="modal-footer" style={{ padding: '20px 0 0', marginTop: '20px' }}>
             <button type="button" className="btn btn-secondary" onClick={() => setIsModalOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              {editingItem ? 'Update Inward' : 'Record Inward'}
-            </button>
+            {countWarning ? (
+              <button type="button" className="btn btn-primary" onClick={() => handleSubmit(null, true)}>
+                Save Anyway
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary">
+                {editingItem ? 'Update Inward' : 'Record Inward'}
+              </button>
+            )}
           </div>
         </form>
       </Modal>

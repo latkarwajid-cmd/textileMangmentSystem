@@ -19,13 +19,14 @@ import { BeamInwardView } from './views/BeamInwardView';
 import { RewindingIssueView } from './views/RewindingIssueView';
 import { RewindingYarnView } from './views/RewindingYarnView';
 import { WeftDispatchView } from './views/WeftDispatchView';
+import { YarnFromWeavingView } from './views/YarnFromWeavingView';
 import { FabricInwardFromWeaverView } from './views/FabricInwardFromWeaverView';
 import { FabricProcessingIssueView } from './views/FabricProcessingIssueView';
 import { FabricInwardFromProcessView } from './views/FabricInwardFromProcessView';
-import { YarnReportView } from './views/YarnReportView';
 import { YarnInwardReportView } from './views/YarnInwardReportView';
 import { SizingSetReportView } from './views/SizingSetReportView';
 import { PendingSizingSetsReportView } from './views/PendingSizingSetsReportView';
+import { ReconciliationReportView } from './views/ReconciliationReportView';
 import { FabricDispatchView } from './views/FabricDispatchView';
 import { LoginView } from './views/LoginView';
 import { api } from './services/api';
@@ -49,6 +50,7 @@ const MainContent = ({ onLogout }) => {
     ['dashboard', <DashboardView />],
     ['parties', <PartiesView />],
     ['fabric-orders', <FabricOrdersView />],
+    ['open-fabric-orders', <FabricOrdersView openOrdersOnly />],
     ['tickits', <TickitsView />],
     ['yarn-counts', <YarnCountsView />],
     ['sizing-sets', <SizingSetsView />],
@@ -60,13 +62,14 @@ const MainContent = ({ onLogout }) => {
     ['rewinding-issue', <RewindingIssueView />],
     ['rewinding-yarn', <RewindingYarnView />],
     ['weft-dispatch', <WeftDispatchView />],
+    ['yarn-from-weaving', <YarnFromWeavingView />],
     ['fabric-inward-from-weaver', <FabricInwardFromWeaverView />],
     ['fabric-processing-issue', <FabricProcessingIssueView />],
     ['fabric-inward-from-process', <FabricInwardFromProcessView />],
-    ['yarn-report', <YarnReportView />],
     ['yarn-inward-report', <YarnInwardReportView />],
     ['sizing-set-report', <SizingSetReportView />],
     ['pending-sizing-sets-report', <PendingSizingSetsReportView />],
+    ['reconciliation-report', <ReconciliationReportView />],
     ['fabric-dispatch', <FabricDispatchView />],
   ];
   const activeView = views.find(([tab]) => tab === currentTab)?.[1] || null;

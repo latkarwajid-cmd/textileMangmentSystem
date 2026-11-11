@@ -104,6 +104,9 @@ public class SizingSet {
     @Column(name = "set_type", length = 30, nullable = false)
     private String setType = "REGULAR_SET";
 
+    @Column(name = "multiple_type_details", columnDefinition = "TEXT")
+    private String multipleTypeDetails;
+
     @Column(name = "sizing_received_khard", precision = 14, scale = 3)
     private BigDecimal sizingReceivedKhart;
 
@@ -126,7 +129,7 @@ public class SizingSet {
             mappedBy = "sizingSet",
             cascade = CascadeType.ALL,
             orphanRemoval = true,
-            fetch = FetchType.EAGER
+            fetch = FetchType.LAZY
     )
     @JsonManagedReference
     private List<SizingSetYarnLine> yarnLines = new ArrayList<>();

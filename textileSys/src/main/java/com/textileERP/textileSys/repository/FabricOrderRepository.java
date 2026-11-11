@@ -17,6 +17,9 @@ public interface FabricOrderRepository extends JpaRepository<FabricOrder, Long> 
     @Query("select f from FabricOrder f where lower(f.orderNo) = lower(:orderNo) and coalesce(f.archived, false) = false")
     Optional<FabricOrder> findActiveByOrderNoIgnoreCase(@Param("orderNo") String orderNo);
 
+    @Query("select f from FabricOrder f where lower(f.originalOpenOrderNo) = lower(:orderNo) and coalesce(f.archived, false) = false")
+    Optional<FabricOrder> findActiveByOriginalOpenOrderNoIgnoreCase(@Param("orderNo") String orderNo);
+
     boolean existsByOrderNoIgnoreCase(String orderNo);
 
     @Query("select case when count(f) > 0 then true else false end from FabricOrder f where lower(f.orderNo) = lower(:orderNo) and coalesce(f.archived, false) = false")

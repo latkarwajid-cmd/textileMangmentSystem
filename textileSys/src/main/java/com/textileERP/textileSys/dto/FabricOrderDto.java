@@ -19,9 +19,11 @@ public class FabricOrderDto {
     private Long tickitId;
     private Long supplierId;
     private String quality;
+    private String lasa;
     private BigDecimal rate;
     private BigDecimal orderedMeters;
     private BigDecimal dispatchedMeters;
     private String status;
     private Boolean complete;
+    private Boolean openOrder;
 }

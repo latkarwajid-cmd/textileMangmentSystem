@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useMemo,
   useState,
@@ -9,6 +10,8 @@ import {
   Plus,
   Search,
   Layers,
+  ArrowUp,
+  ArrowDown,
   Edit2,
   Eye,
   Trash2,
@@ -155,11 +158,19 @@ const normalizeQualityOptions = (source = []) => {
   }, []);
 };
 
-const createEmptyTaraPartRow = () => ({
+const createEmptyTaraPartRow = (defaults = {}) => ({
   id: `tara-part-${Date.now()}-${Math.random()}`,
+  orderId: defaults.orderId || '',
+  orderNo: defaults.orderNo || '',
+  partyId: defaults.partyId || '',
+  partyName: defaults.partyName || '',
+  quality: defaults.quality || '',
+  lasa: defaults.lasa || '',
+  countId: defaults.countId || '',
   tara: '',
   part: '',
   usedMeasure: '',
+  measureType: 'REGULAR',
 });
 
 const parseTaraPartDetails = details => {
@@ -174,6 +185,57 @@ const parseTaraPartDetails = details => {
     return [createEmptyTaraPartRow()];
   }
 };
+
+const parseSavedTaraPartRows = details => {
+  if (!details) return [];
+  try {
+    const rows = typeof details === 'string' ? JSON.parse(details) : details;
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object') : [];
+  } catch (error) {
+    console.error('Could not load saved tara / part details:', error);
+    return [];
+  }
+};
+
+const createMultipleTypeRow = (values = {}) => ({
+  id: `multiple-count-${Date.now()}-${Math.random()}`,
+  countId: '',
+  tickitId: '',
+  ratio: '1',
+  sizingCount: '',
+  allocatedEnds: null,
+  issuedWeightKg: null,
+  returnedWeightKg: null,
+  netYarnConsumedKg: null,
+  ...values,
+});
+
+const parseMultipleTypeDetails = details => {
+  if (!details) return [createMultipleTypeRow(), createMultipleTypeRow()];
+  try {
+    const rows = typeof details === 'string' ? JSON.parse(details) : details;
+    if (!Array.isArray(rows) || !rows.length) return [createMultipleTypeRow(), createMultipleTypeRow()];
+    return rows.map(row => createMultipleTypeRow({
+      countId: row.countId == null ? '' : String(row.countId),
+      tickitId: row.tickitId == null ? '' : String(row.tickitId),
+      ratio: row.ratio == null ? '1' : String(row.ratio),
+      sizingCount: row.sizingCount == null ? '' : String(row.sizingCount),
+      allocatedEnds: row.allocatedEnds ?? null,
+      issuedWeightKg: row.issuedWeightKg ?? null,
+      returnedWeightKg: row.returnedWeightKg ?? null,
+      netYarnConsumedKg: row.netYarnConsumedKg ?? null,
+    }));
+  } catch (error) {
+    console.error('Could not restore multiple type details:', error);
+    return [createMultipleTypeRow(), createMultipleTypeRow()];
+  }
+};
+
+const getSizingSetTypeLabel = setType => ({
+  SPLIT_SET: 'Split Set',
+  MULTIPLE_TYPE: 'Multiple Type',
+  REGULAR_SET: 'Regular Set',
+}[setType] || 'Regular Set');
 
 const SIZING_SET_DRAFT_KEY = 'textile_sizing_set_draft';
 
@@ -216,6 +278,12 @@ export const SizingSetsView = () => {
     () => parties.filter(party => party.partyType?.toUpperCase() === 'SIZING' && party.status !== false),
     [parties]
   );
+  const taraPartyOptions = useMemo(() => {
+    const allowedTypes = new Set(['CUSTOMER', 'CLIENT', 'TRADER', 'BUYER', 'SUPPLIER']);
+    return parties
+      .filter(party => party.status !== false && allowedTypes.has(party.partyType?.trim().toUpperCase()))
+      .sort((first, second) => (first.partyName || '').localeCompare(second.partyName || ''));
+  }, [parties]);
   const [initialDraft] = useState(readSizingSetDraft);
 
 
@@ -258,6 +326,8 @@ export const SizingSetsView = () => {
 
   const [loadingOrderDetails, setLoadingOrderDetails] =
     useState(false);
+
+  const [orderYarnInwards, setOrderYarnInwards] = useState([]);
 
   const [orderQualityOptions, setOrderQualityOptions] =
     useState(() => normalizeQualityOptions(
@@ -304,10 +374,24 @@ export const SizingSetsView = () => {
   ========================================================= */
 
   const [header, setHeader] =
-    useState(() => initialDraft?.header || createEmptyHeader());
+    useState(() => initialDraft?.header
+      ? {
+        ...initialDraft.header,
+        setType: ['SPLIT_SET', 'MULTIPLE_TYPE'].includes(initialDraft.header.setType)
+          ? initialDraft.header.setType
+          : 'REGULAR_SET',
+      }
+      : createEmptyHeader());
+
+  const hasRowSpecificDetails = header.setType === 'SPLIT_SET';
+  const hasCountSpecificDetails = header.setType === 'MULTIPLE_TYPE';
 
   const [taraPartRows, setTaraPartRows] =
     useState(() => initialDraft?.taraPartRows || [createEmptyTaraPartRow()]);
+
+  const [multipleTypeRows, setMultipleTypeRows] = useState(() =>
+    parseMultipleTypeDetails(initialDraft?.multipleTypeRows)
+  );
 
   const [remarks, setRemarks] = useState('');
   const [saveConfirmationOpen, setSaveConfirmationOpen] = useState(false);
@@ -333,12 +417,13 @@ export const SizingSetsView = () => {
         editingSet,
         header,
         taraPartRows,
+        multipleTypeRows,
         yarnLines,
       }));
     } catch (error) {
       console.error('Could not save the sizing set draft:', error);
     }
-  }, [editorOpen, editingSet, header, taraPartRows, yarnLines]);
+  }, [editorOpen, editingSet, header, taraPartRows, multipleTypeRows, yarnLines]);
 
   const [editingAllocationKey, setEditingAllocationKey] =
     useState(null);
@@ -552,26 +637,187 @@ export const SizingSetsView = () => {
 
   }, [yarnLines]);
 
-  const selectedCountNumber = useMemo(() => {
-    const countId = header.countId || yarnLines[0]?.countId;
+  // Derive the average yarn weight per cone from the selected inward lots.
+  // Prefer each source's per-bag values; legacy allocations may only have
+  // their stored weight/cone totals, so use those when per-bag data is absent.
+  const coneWeightTotals = yarnLines.reduce((sum, line) => {
+    const bags = Number(line.givenBags ?? line.bags ?? 0);
+    const perBagWeight = Number(line.weightPerBag || 0);
+    const perBagCones = Number(line.conePerBag || 0);
+    const allocatedWeight = perBagWeight > 0
+      ? bags * perBagWeight
+      : Number(line.weightKg || 0);
+    const allocatedCones = perBagCones > 0
+      ? bags * perBagCones
+      : Number(line.cones || 0);
+    return {
+      weight: sum.weight + allocatedWeight,
+      cones: sum.cones + allocatedCones,
+    };
+  }, { weight: 0, cones: 0 });
+  const relevantOrderYarnInwards = header.setType === 'MULTIPLE_TYPE' || !header.countId
+    ? orderYarnInwards
+    : orderYarnInwards.filter(item =>
+      String(item.count?.countId || item.countId || '') === String(header.countId)
+    );
+  const orderConeWeightTotals = relevantOrderYarnInwards.reduce((sum, item) => {
+    const bags = Number(item.bags ?? item.originalBags ?? 0);
+    const perBagWeight = Number(item.weightPerBag ?? (
+      bags > 0 ? Number(item.weightKg || 0) / bags : 0
+    ));
+    const perBagCones = Number(item.conePerBag ?? (
+      bags > 0 ? Number(item.yCone || 0) / bags : 0
+    ));
+    return {
+      weight: sum.weight + bags * perBagWeight,
+      cones: sum.cones + bags * perBagCones,
+    };
+  }, { weight: 0, cones: 0 });
+  const orderNetConeWeight = orderConeWeightTotals.cones > 0
+    ? orderConeWeightTotals.weight / orderConeWeightTotals.cones
+    : 0;
+  const netConeWeight = coneWeightTotals.cones > 0
+    ? coneWeightTotals.weight / coneWeightTotals.cones
+    : orderNetConeWeight;
+
+  const getAllocatedLineCountId = line => {
+    const directId = line?.countId || line?.count?.countId;
+    if (directId) return String(directId);
+    const lineCountName = String(line?.countName || line?.count?.countName || '').trim().toLowerCase();
+    return String(yarnCounts.find(count => String(count.countName || '').trim().toLowerCase() === lineCountName)?.countId || '');
+  };
+  const getAllocatedLineTickitId = line => String(line?.tickitId || line?.tickit?.tickitId || '');
+
+  const issuedCountOptions = useMemo(() => {
+    const issuedIds = new Set(yarnLines
+      .filter(line => Number(line.givenBags ?? line.bags ?? 0) > 0)
+      .map(line => {
+        const matchedCount = yarnCounts.find(count =>
+          String(count.countName || '').trim().toLowerCase() === String(line.countName || line.count?.countName || '').trim().toLowerCase()
+        );
+        return String(line.countId || line.count?.countId || matchedCount?.countId || '');
+      })
+      .filter(Boolean));
+    return yarnCounts.filter(count => issuedIds.has(String(count.countId)));
+  }, [yarnLines, yarnCounts]);
+  const issuedCountIds = useMemo(
+    () => new Set(issuedCountOptions.map(count => String(count.countId))),
+    [issuedCountOptions]
+  );
+  const multiplePatternCountIds = useMemo(
+    () => new Set(multipleTypeRows.map(row => String(row.countId || '')).filter(Boolean)),
+    [multipleTypeRows]
+  );
+  const taraCountOptions = header.setType === 'MULTIPLE_TYPE'
+    ? issuedCountOptions.filter(count => multiplePatternCountIds.has(String(count.countId)))
+    : issuedCountOptions;
+
+  const selectedCount = yarnCounts.find(item => String(item.countId) === String(header.countId || yarnLines[0]?.countId));
+  const countNumberForId = countId => {
     const count = yarnCounts.find(item => String(item.countId) === String(countId));
     return Number(count?.countNumber)
       || Number(String(count?.countName || '').match(/\d+(?:\.\d+)?/)?.[0])
       || 0;
-  }, [header.countId, yarnCounts, yarnLines]);
+  };
+  const multipleTypeTotals = multipleTypeRows.reduce((result, row) => {
+    const ratio = Number(row.ratio) || 0;
+    const countNumber = countNumberForId(row.countId);
+    if (ratio > 0 && countNumber > 0) {
+      result.threads += ratio;
+      result.inverseCount += ratio / countNumber;
+    }
+    return result;
+  }, { threads: 0, inverseCount: 0 });
+  const multipleEffectiveCount = multipleTypeTotals.inverseCount > 0
+    ? multipleTypeTotals.threads / multipleTypeTotals.inverseCount
+    : 0;
+  const selectedCountNumber = header.setType === 'MULTIPLE_TYPE'
+    ? multipleEffectiveCount
+    : Number(selectedCount?.countNumber)
+      || Number(String(selectedCount?.countName || '').match(/\d+(?:\.\d+)?/)?.[0])
+      || 0;
+  const netConeWeightForCount = countId => {
+    const countLines = yarnLines.filter(line => {
+      const matchedCount = yarnCounts.find(count =>
+        String(count.countName || '').trim().toLowerCase() === String(line.countName || line.count?.countName || '').trim().toLowerCase()
+      );
+      return String(line.countId || line.count?.countId || matchedCount?.countId || '') === String(countId || '');
+    });
+    const countTotals = countLines.reduce((sum, line) => {
+      const bags = Number(line.givenBags ?? line.bags ?? 0);
+      const perBagWeight = Number(line.weightPerBag || 0);
+      const perBagCones = Number(line.conePerBag || 0);
+      return {
+        weight: sum.weight + (perBagWeight > 0 ? bags * perBagWeight : Number(line.weightKg || 0)),
+        cones: sum.cones + (perBagCones > 0 ? bags * perBagCones : Number(line.cones || 0)),
+      };
+    }, { weight: 0, cones: 0 });
+    // Do not let a Multiple Type row inherit another count's set-wide average.
+    return countTotals.cones > 0 ? countTotals.weight / countTotals.cones : 0;
+  };
+  const getMultipleTypeSummary = details => parseMultipleTypeDetails(details)
+    .map(row => {
+      const countName = yarnCounts.find(count => String(count.countId) === String(row.countId))?.countName;
+      const tickitName = tickits.find(ticket => String(ticket.tickitId) === String(row.tickitId))?.tickitName;
+      if (!countName) return null;
+      return `${countName}${tickitName ? ` / ${tickitName}` : ''} × ${row.ratio}`;
+    })
+    .filter(Boolean)
+    .join(' · ');
+  const multiplePatternParts = [];
+  multipleTypeRows.forEach(row => {
+    const countName = yarnCounts.find(item => String(item.countId) === String(row.countId))?.countName;
+    const ratio = Math.max(0, Math.floor(Number(row.ratio) || 0));
+    for (let index = 0; countName && index < ratio && multiplePatternParts.length < 24; index++) {
+      multiplePatternParts.push(countName);
+    }
+  });
+  const multiplePatternLength = multipleTypeRows.reduce((sum, row) => sum + Math.max(0, Math.floor(Number(row.ratio) || 0)), 0);
+  const updateMultipleTypeRow = (id, field, value) => setMultipleTypeRows(rows =>
+    rows.map(row => {
+      if (row.id !== id) return row;
+      const updated = { ...row, [field]: value };
+      if (field === 'countId' && updated.tickitId && !yarnLines.some(line =>
+        getAllocatedLineCountId(line) === String(value)
+        && getAllocatedLineTickitId(line) === String(updated.tickitId)
+      )) {
+        updated.tickitId = '';
+      }
+      return updated;
+    })
+  );
+  const addMultipleTypeRow = () => setMultipleTypeRows(rows => [...rows, createMultipleTypeRow()]);
+  const removeMultipleTypeRow = id => setMultipleTypeRows(rows => rows.length > 2 ? rows.filter(row => row.id !== id) : rows);
+  const moveMultipleTypeRow = (index, direction) => setMultipleTypeRows(rows => {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= rows.length) return rows;
+    const reordered = [...rows];
+    [reordered[index], reordered[nextIndex]] = [reordered[nextIndex], reordered[index]];
+    return reordered;
+  });
 
   const taraPartCalculations = useMemo(() => {
-    const offset = selectedCountNumber < 40 ? 3000 : 4000;
-    const netConeWeight = Number(header.cone) || totals.weightKg;
-    const baseMeasure = netConeWeight > 0 && selectedCountNumber > 0
-      ? (selectedCountNumber * netConeWeight * 1693.33) - offset
-      : 0;
     return taraPartRows.reduce((rows, row, index) => {
       const tara = Number(row.tara);
       const part = Number(row.part);
-      const startingMeasure = index === 0 || header.setType !== 'SPLIT_SET'
-        ? baseMeasure
-        : rows[index - 1].remainingMeasure;
+      const countNumber = header.setType === 'MULTIPLE_TYPE'
+        ? countNumberForId(row.countId)
+        : selectedCountNumber;
+      const rowNetConeWeight = header.setType === 'MULTIPLE_TYPE'
+        ? netConeWeightForCount(row.countId)
+        : netConeWeight;
+      const rowOffset = countNumber < 40 ? 3000 : 4000;
+      const baseMeasure = rowNetConeWeight > 0 && countNumber > 0
+        ? (countNumber * rowNetConeWeight * 1693.33) - rowOffset
+        : 0;
+      const previousSameCount = header.setType === 'MULTIPLE_TYPE'
+        ? [...rows].reverse().find(previous => String(previous.countId || '') === String(row.countId || ''))
+        : null;
+      const startingMeasure = header.setType === 'SPLIT_SET' && index > 0
+        ? rows[index - 1].remainingMeasure
+        : header.setType === 'MULTIPLE_TYPE' && row.measureType === 'SPLIT' && previousSameCount
+          ? previousSameCount.remainingMeasure
+          : baseMeasure;
       const totalEnds = tara > 0 && part > 0 ? tara * part : 0;
       const availableMeasurePerPart = part > 0
         ? Math.round((startingMeasure / part) / 100) * 100
@@ -585,6 +831,8 @@ export const SizingSetsView = () => {
       rows.push({
         ...row,
         rowNo: index + 1,
+        countNumber,
+        netConeWeight: rowNetConeWeight,
         startingMeasure,
         totalEnds,
         availableMeasurePerPart,
@@ -594,7 +842,7 @@ export const SizingSetsView = () => {
       });
       return rows;
     }, []);
-  }, [header.cone, header.setType, taraPartRows, selectedCountNumber, totals.weightKg]);
+  }, [header.countId, header.setType, taraPartRows, yarnLines, yarnCounts, selectedCountNumber, netConeWeight]);
 
   const taraPartTotals = useMemo(() => taraPartCalculations.reduce((sum, row) => ({
     totalEnds: sum.totalEnds + (row.totalEnds || 0),
@@ -620,7 +868,21 @@ export const SizingSetsView = () => {
     setTaraPartRows(prev => prev.map(row => row.id === id ? { ...row, [field]: value } : row));
   };
 
-  const addTaraPartRow = () => setTaraPartRows(prev => [...prev, createEmptyTaraPartRow()]);
+  const addTaraPartRow = afterIndex => setTaraPartRows(prev => {
+    const newRow = createEmptyTaraPartRow({
+      orderId: header.orderId,
+      orderNo: header.orderNo,
+      partyId: header.partyId,
+      partyName: header.firmName,
+      quality: header.quality,
+      lasa: header.lasa,
+      countId: header.setType === 'MULTIPLE_TYPE'
+        ? taraCountOptions[0]?.countId || ''
+        : header.countId,
+    });
+    if (!Number.isInteger(afterIndex)) return [...prev, newRow];
+    return [...prev.slice(0, afterIndex + 1), newRow, ...prev.slice(afterIndex + 1)];
+  });
 
   const removeTaraPartRow = id => {
     setTaraPartRows(prev => prev.length > 1 ? prev.filter(row => row.id !== id) : prev);
@@ -673,11 +935,13 @@ export const SizingSetsView = () => {
       setOrderQualityOptions([]);
       setRemarks('');
       setTaraPartRows([createEmptyTaraPartRow()]);
+      setMultipleTypeRows([createMultipleTypeRow(), createMultipleTypeRow()]);
 
       /*
        * Start with NO allocation rows.
        */
       setYarnLines([]);
+      setOrderYarnInwards([]);
       setExcludedIssueKeys([]);
       setIssueRows([]);
 
@@ -746,8 +1010,7 @@ export const SizingSetsView = () => {
         sizingCount:
           sizingSet.sizingCount ?? '',
 
-        setType:
-          sizingSet.setType === 'SPLIT_SET' ? 'SPLIT_SET' : 'REGULAR_SET',
+        setType: ['SPLIT_SET', 'MULTIPLE_TYPE'].includes(sizingSet.setType) ? sizingSet.setType : 'REGULAR_SET',
 
         countId:
           sizingSet.count?.countId || '',
@@ -764,7 +1027,17 @@ export const SizingSetsView = () => {
       setOrderQualityOptions(normalizeQualityOptions([
         sizingSet.quality || sizingSet.order?.quality
       ]));
-      setTaraPartRows(parseTaraPartDetails(sizingSet.taraPartDetails));
+      setTaraPartRows(parseTaraPartDetails(sizingSet.taraPartDetails).map(row => ({
+        ...row,
+        orderId: row.orderId || sizingSet.order?.orderId || '',
+        orderNo: row.orderNo || sizingSet.order?.orderNo || '',
+        partyId: row.partyId || sizingSet.party?.partyId || sizingSet.order?.party?.partyId || '',
+        partyName: row.partyName || sizingSet.party?.partyName || sizingSet.order?.party?.partyName || '',
+        quality: row.quality || sizingSet.quality || sizingSet.order?.quality || '',
+        lasa: row.lasa || sizingSet.lasa || sizingSet.order?.lasa || '',
+        countId: row.countId || sizingSet.count?.countId || '',
+      })));
+      setMultipleTypeRows(parseMultipleTypeDetails(sizingSet.multipleTypeDetails));
 
 
       /*
@@ -926,6 +1199,10 @@ export const SizingSetsView = () => {
         : prev.setNo
     }));
 
+    setTaraPartRows(prev => prev.map(row => row.countId || !option?.countId
+      ? row
+      : { ...row, countId: option.countId }));
+
     if (option?.tara || option?.part) {
       setTaraPartRows(prev => prev.map((row, index) => index === 0
         ? { ...row, tara: option.tara || row.tara, part: option.part || row.part }
@@ -933,7 +1210,61 @@ export const SizingSetsView = () => {
     }
   };
 
+  const handleTaraRowOrderChange = async (rowId, orderNo) => {
+    const selectedOrder = openOrders.find(order => String(order.orderNo) === String(orderNo));
+    if (!orderNo) {
+      setTaraPartRows(prev => prev.map(row => row.id === rowId ? {
+        ...row,
+        orderId: '',
+        orderNo: '',
+        partyId: '',
+        partyName: '',
+        quality: '',
+        lasa: '',
+        countId: '',
+      } : row));
+      return;
+    }
+
+    setTaraPartRows(prev => prev.map(row => row.id === rowId ? {
+      ...row,
+      orderId: selectedOrder?.orderId || '',
+      orderNo,
+      partyId: selectedOrder?.party?.partyId || '',
+      partyName: selectedOrder?.party?.partyName || '',
+      quality: selectedOrder?.quality || '',
+      lasa: selectedOrder?.lasa || '',
+      countId: selectedOrder?.count?.countId || '',
+    } : row));
+
+    try {
+      const details = await api.fabricOrderDetails.getByOrderNo(orderNo);
+      setTaraPartRows(prev => prev.map(row => row.id === rowId && row.orderNo === orderNo ? {
+        ...row,
+        orderId: details.orderId || selectedOrder?.orderId || '',
+        orderNo: details.orderNo || orderNo,
+        partyId: details.partyId || selectedOrder?.party?.partyId || '',
+        partyName: details.customerName || selectedOrder?.party?.partyName || '',
+        quality: details.quality || selectedOrder?.quality || '',
+        lasa: details.lasa || selectedOrder?.lasa || '',
+        countId: details.countId || selectedOrder?.count?.countId || '',
+      } : row));
+    } catch (error) {
+      if (!selectedOrder) addToast(error.message || `Could not load order ${orderNo}`, 'error');
+    }
+  };
+
+  const handleTaraRowPartyChange = (rowId, partyId) => {
+    const party = parties.find(item => String(item.partyId) === String(partyId));
+    setTaraPartRows(prev => prev.map(row => row.id === rowId ? {
+      ...row,
+      partyId: party?.partyId || '',
+      partyName: party?.partyName || '',
+    } : row));
+  };
+
   const handleOrderChange = async orderNo => {
+    setOrderYarnInwards([]);
     setHeader(prev => ({
       ...prev,
       orderNo,
@@ -953,6 +1284,15 @@ export const SizingSetsView = () => {
     try {
       const details = await api.fabricOrderDetails.getByOrderNo(orderNo);
       const order = openOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase());
+      const resolvedOrderId = details.orderId || order?.orderId;
+      if (resolvedOrderId) {
+        try {
+          const inwardRows = await api.yarnInward.getByOrder(resolvedOrderId);
+          setOrderYarnInwards(Array.isArray(inwardRows) ? inwardRows : []);
+        } catch {
+          setOrderYarnInwards([]);
+        }
+      }
       const rawQualityRows = details.qualities
         || details.lineItems
         || details.items
@@ -971,15 +1311,35 @@ export const SizingSetsView = () => {
         partyId: details.partyId || '',
         firmName: details.customerName || '',
         orderFirmName: details.supplierName || details.firmName || order?.supplier?.partyName || '',
+        quality: details.quality || prev.quality,
+        lasa: details.lasa || prev.lasa,
         cone: details.cone ?? prev.cone,
         countId: details.countId || prev.countId,
         tickitId: details.tickitId || prev.tickitId
       }));
+      setTaraPartRows(prev => prev.map(row => row.orderNo ? row : ({
+        ...row,
+        orderId: details.orderId || '',
+        orderNo: details.orderNo || orderNo,
+        partyId: details.partyId || '',
+        partyName: details.customerName || '',
+        quality: details.quality || '',
+        lasa: details.lasa || '',
+        countId: row.countId || details.countId || '',
+      })));
       if (options.length === 1) applyQualitySelection(options[0].value, options);
       addToast(`Order ${details.orderNo || orderNo} details loaded`, 'info');
     } catch (err) {
       const local = openOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase());
       if (local) {
+        if (local.orderId) {
+          try {
+            const inwardRows = await api.yarnInward.getByOrder(local.orderId);
+            setOrderYarnInwards(Array.isArray(inwardRows) ? inwardRows : []);
+          } catch {
+            setOrderYarnInwards([]);
+          }
+        }
         const options = normalizeQualityOptions([
           local.quality
             ? { ...local, quality: local.quality, countId: local.count?.countId }
@@ -992,8 +1352,20 @@ export const SizingSetsView = () => {
           partyId: local.party?.partyId || '',
           firmName: local.party?.partyName || '',
           orderFirmName: local.supplier?.partyName || '',
+          quality: local.quality || '',
+          lasa: local.lasa || '',
           countId: local.count?.countId || ''
         }));
+        setTaraPartRows(prev => prev.map(row => row.orderNo ? row : ({
+          ...row,
+          orderId: local.orderId || '',
+          orderNo: local.orderNo || orderNo,
+          partyId: local.party?.partyId || '',
+          partyName: local.party?.partyName || '',
+          quality: local.quality || '',
+          lasa: local.lasa || '',
+          countId: row.countId || local.count?.countId || '',
+        })));
         if (options.length === 1) applyQualitySelection(options[0].value, options);
       } else {
         addToast(err.message || 'Could not load order details', 'error');
@@ -1415,18 +1787,23 @@ export const SizingSetsView = () => {
 
                 countId:
                   item.count?.countId ||
+                  item.countId ||
+                  yarnCounts.find(count => String(count.countName || '').trim().toLowerCase() === String(item.countName || item.count?.countName || '').trim().toLowerCase())?.countId ||
                   '',
 
                 countName:
                   item.count?.countName ||
+                  item.countName ||
                   '',
 
                 tickitId:
                   item.tickit?.tickitId ||
+                  item.tickitId ||
                   '',
 
                 tickitName:
                   item.tickit?.tickitName ||
+                  item.tickitName ||
                   '',
 
                 bags:
@@ -1602,18 +1979,23 @@ export const SizingSetsView = () => {
 
                 countId:
                   item.count?.countId ||
+                  item.countId ||
+                  yarnCounts.find(count => String(count.countName || '').trim().toLowerCase() === String(item.countName || item.count?.countName || '').trim().toLowerCase())?.countId ||
                   '',
 
                 countName:
                   item.count?.countName ||
+                  item.countName ||
                   '',
 
                 tickitId:
                   item.tickit?.tickitId ||
+                  item.tickitId ||
                   '',
 
                 tickitName:
                   item.tickit?.tickitName ||
+                  item.tickitName ||
                   '',
 
                 bags:
@@ -2287,7 +2669,39 @@ export const SizingSetsView = () => {
         return false;
       }
 
-      if (!header.countId) {
+      if (header.setType === 'MULTIPLE_TYPE') {
+        if (!issuedCountOptions.length) {
+          addToast('Issue Yarn first; Multiple Type counts must come from allocated yarn', 'error');
+          return false;
+        }
+        if (multipleTypeRows.length < 2) {
+          addToast('Multiple Type needs at least two yarn count rows', 'error');
+          return false;
+        }
+        const seenCompositions = new Set();
+        for (let i = 0; i < multipleTypeRows.length; i++) {
+          const row = multipleTypeRows[i];
+          const ratio = Number(row.ratio);
+          if (!row.countId) {
+            addToast(`Multiple Type row #${i + 1}: select a yarn count`, 'error');
+            return false;
+          }
+          if (!issuedCountIds.has(String(row.countId))) {
+            addToast(`Multiple Type row #${i + 1}: this count was not issued through Issue Yarn`, 'error');
+            return false;
+          }
+          if (!Number.isInteger(ratio) || ratio <= 0) {
+            addToast(`Multiple Type row #${i + 1}: ratio must be a positive whole number`, 'error');
+            return false;
+          }
+          const key = `${row.countId}:${row.tickitId || ''}`;
+          if (seenCompositions.has(key)) {
+            addToast('The same Count and Tickit combination appears more than once. Combine its ratio into one row.', 'error');
+            return false;
+          }
+          seenCompositions.add(key);
+        }
+      } else if (!header.countId) {
         addToast('Yarn Count is required', 'error');
         return false;
       }
@@ -2301,13 +2715,41 @@ export const SizingSetsView = () => {
         return false;
       }
 
-      if (!(Number(header.cone) > 0)) {
-        addToast('Net Cone Weight must be greater than zero', 'error');
+      if (header.setType !== 'MULTIPLE_TYPE' && !(netConeWeight > 0)) {
+        addToast('Allocate Yarn Inward bags with a valid weight and cone count to calculate Net Cone Weight', 'error');
         return false;
+      }
+
+      if (header.setType === 'MULTIPLE_TYPE') {
+        const countIds = [...new Set(multipleTypeRows.map(row => String(row.countId || '')).filter(Boolean))];
+        for (const countId of countIds) {
+          if (!(netConeWeightForCount(countId) > 0)) {
+            const countName = yarnCounts.find(count => String(count.countId) === countId)?.countName || `Count ${countId}`;
+            addToast(`Allocate Issue Yarn for ${countName} with a valid weight and cones-per-bag value`, 'error');
+            return false;
+          }
+        }
       }
 
       for (let i = 0; i < taraPartCalculations.length; i++) {
         const row = taraPartCalculations[i];
+        if (header.setType === 'MULTIPLE_TYPE' && !issuedCountIds.has(String(row.countId || ''))) {
+          addToast(`Tara / Part row #${i + 1}: select a count issued through Issue Yarn`, 'error');
+          return false;
+        }
+        if (header.setType === 'MULTIPLE_TYPE' && !multiplePatternCountIds.has(String(row.countId || ''))) {
+          addToast(`Tara / Part row #${i + 1}: select a count included in the repeating pattern`, 'error');
+          return false;
+        }
+        if (header.setType === 'MULTIPLE_TYPE' && !row.countNumber) {
+          addToast(`Tara / Part row #${i + 1}: selected count is unavailable in Yarn Count Master`, 'error');
+          return false;
+        }
+        if (header.setType === 'MULTIPLE_TYPE' && !(row.netConeWeight > 0)) {
+          const countName = yarnCounts.find(count => String(count.countId) === String(row.countId))?.countName || `Count ${row.countId}`;
+          addToast(`Tara / Part row #${i + 1}: no Net Cone Weight is available from Issue Yarn for ${countName}`, 'error');
+          return false;
+        }
         if (!Number.isInteger(Number(row.tara)) || Number(row.tara) <= 0) {
           addToast(`Pass ${i + 1}: Tara must be a positive integer`, 'error');
           return false;
@@ -2459,6 +2901,27 @@ export const SizingSetsView = () => {
 
       }
 
+      if (header.setType === 'MULTIPLE_TYPE') {
+        for (let index = 0; index < multipleTypeRows.length; index++) {
+          const composition = multipleTypeRows[index];
+          const countAllocations = yarnLines.filter(line =>
+            getAllocatedLineCountId(line) === String(composition.countId)
+            && Number(line.givenBags ?? line.bags ?? 0) > 0
+          );
+          const hasMatchingAllocation = countAllocations.some(line =>
+            !composition.tickitId || getAllocatedLineTickitId(line) === String(composition.tickitId)
+          );
+          if (!hasMatchingAllocation) {
+            const countName = yarnCounts.find(count => String(count.countId) === String(composition.countId))?.countName || `Count row #${index + 1}`;
+            const tickitName = tickits.find(ticket => String(ticket.tickitId) === String(composition.tickitId))?.tickitName;
+            addToast(countAllocations.length && composition.tickitId
+              ? `Issue Yarn for ${countName} with Tickit ${tickitName || composition.tickitId}, or clear the optional Tickit.`
+              : `Issue Yarn for ${countName} before saving this Multiple Type set.`, 'error');
+            return;
+          }
+        }
+      }
+
 
       if (
         !validateNumbers()
@@ -2490,14 +2953,10 @@ export const SizingSetsView = () => {
           header.setDate,
 
         orderId:
-          toNumberOrNull(
-            header.orderId
-          ),
+          toNumberOrNull(header.orderId),
 
         partyId:
-          toNumberOrNull(
-            header.partyId
-          ),
+          toNumberOrNull(header.partyId),
 
         sizingPartyId:
           toNumberOrNull(
@@ -2505,29 +2964,44 @@ export const SizingSetsView = () => {
           ),
 
         quality:
-          header.quality ||
-          null,
+          header.quality || null,
 
         lasa:
-          header.lasa ||
-          null,
+          header.lasa || null,
 
         cone:
-          toNumberOrNull(
-            header.cone
-          ),
+          header.setType === 'MULTIPLE_TYPE' ? null : (netConeWeight > 0 ? netConeWeight : null),
 
         setType: header.setType,
-        countId: toNumberOrNull(header.countId),
+        countId: header.setType === 'MULTIPLE_TYPE' ? null : toNumberOrNull(header.countId),
+        multipleTypeDetails: header.setType === 'MULTIPLE_TYPE'
+          ? JSON.stringify(multipleTypeRows.map((row, index) => ({
+            rowNo: index + 1,
+            countId: toNumberOrNull(row.countId),
+            tickitId: toNumberOrNull(row.tickitId),
+            ratio: Number(row.ratio),
+            sizingCount: row.sizingCount || null,
+            allocatedEnds: row.allocatedEnds,
+            issuedWeightKg: row.issuedWeightKg,
+            returnedWeightKg: row.returnedWeightKg,
+            netYarnConsumedKg: row.netYarnConsumedKg,
+          })))
+          : null,
         sizingCount: header.sizingCount || null,
-        totalEnds: toNumberOrNull(
-          header.setType === 'SPLIT_SET'
-            ? taraPartCalculations[0]?.totalEnds
-            : taraPartTotals.totalEnds
-        ),
+        // Split Set total ends are the sum of every Tara × Part row.
+        totalEnds: toNumberOrNull(taraPartTotals.totalEnds),
         sizingMeters: toNumberOrNull(taraPartTotals.sizingMeter),
         taraPartDetails: JSON.stringify(taraPartCalculations.map(row => ({
           rowNo: row.rowNo,
+          orderId: hasRowSpecificDetails ? toNumberOrNull(row.orderId) : null,
+          orderNo: hasRowSpecificDetails ? row.orderNo : null,
+          partyId: hasRowSpecificDetails ? toNumberOrNull(row.partyId) : null,
+          partyName: hasRowSpecificDetails ? row.partyName : null,
+          quality: hasRowSpecificDetails ? row.quality : null,
+          lasa: hasRowSpecificDetails ? row.lasa : null,
+          countId: hasCountSpecificDetails ? toNumberOrNull(row.countId) : null,
+          measureType: hasCountSpecificDetails ? row.measureType : null,
+          netConeWeight: row.netConeWeight,
           startingMeasure: row.startingMeasure,
           tara: toNumberOrNull(row.tara),
           part: toNumberOrNull(row.part),
@@ -2827,7 +3301,8 @@ export const SizingSetsView = () => {
             <div><strong>Set No:</strong> {header.setNo || '-'}</div>
             <div><strong>Order No:</strong> {header.orderNo || '-'}</div>
             <div><strong>Sizing Unit:</strong> {header.sizingName || sizingParties.find(party => String(party.partyId) === String(header.sizingPartyId))?.partyName || '-'}</div>
-            <div><strong>Set Type:</strong> {header.setType === 'SPLIT_SET' ? 'Split Set' : 'Regular Set'}</div>
+            <div><strong>Set Type:</strong> {getSizingSetTypeLabel(header.setType)}</div>
+            {header.setType === 'MULTIPLE_TYPE' && <div><strong>Repeating Pattern:</strong> {getMultipleTypeSummary(JSON.stringify(multipleTypeRows)) || '-'}</div>}
             <div><strong>Required Tara:</strong> {requiredTara}</div>
             <div><strong>Assigned Cones:</strong> {assignedCones}</div>
             <div style={{
@@ -3264,15 +3739,21 @@ export const SizingSetsView = () => {
                   <select
                     className="form-control"
                     value={header.setType}
-                    onChange={e => updateHeader('setType', e.target.value)}
+                    onChange={e => setHeader(prev => ({
+                      ...prev,
+                      setType: e.target.value,
+                      countId: e.target.value === 'MULTIPLE_TYPE' ? '' : prev.countId,
+                      tickitId: e.target.value === 'MULTIPLE_TYPE' ? '' : prev.tickitId,
+                    }))}
                     required
                   >
                     <option value="REGULAR_SET">Regular Set</option>
                     <option value="SPLIT_SET">Split Set</option>
+                    <option value="MULTIPLE_TYPE">Multiple Type</option>
                   </select>
                 </div>
 
-                <div className="form-group">
+                {header.setType !== 'MULTIPLE_TYPE' && <div className="form-group">
                   <label>Yarn Count *</label>
                   <select
                     className="form-control"
@@ -3290,7 +3771,75 @@ export const SizingSetsView = () => {
                   <small style={{ color: 'var(--text-muted)' }}>
                     Count number: {selectedCountNumber || '-'}
                   </small>
-                </div>
+                </div>}
+
+                {header.setType === 'MULTIPLE_TYPE' && (
+                  <div className="form-group" style={{ marginTop: 4, gridColumn: '1 / -1', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+                      <div>
+                        <label style={{ marginBottom: 2 }}>Repeating Yarn Count Pattern *</label>
+                        <small style={{ color: 'var(--text-muted)' }}>Only counts allocated through Issue Yarn are available. Row order sets the cycle; each ratio is consecutive threads.</small>
+                        {!issuedCountOptions.length && <small style={{ display: 'block', color: 'var(--color-danger)' }}>Allocate yarn with Issue Yarn to enable count selection.</small>}
+                      </div>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={addMultipleTypeRow} disabled={!issuedCountOptions.length}>
+                        <Plus size={14} /> Add Count
+                      </button>
+                    </div>
+
+                    <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, overflowX: 'auto', minWidth: 0 }}>
+                      <div style={{ minWidth: 760 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '54px minmax(160px, 1.2fr) minmax(160px, 1fr) 150px 100px', gap: 8, padding: '9px 12px', background: 'var(--surface-muted, #f8fafc)', fontSize: '.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                        <span>ORDER</span><span>YARN COUNT</span><span>TICKIT (OPTIONAL)</span><span>THREADS / CYCLE</span><span>ACTIONS</span>
+                      </div>
+                      {multipleTypeRows.map((row, index) => (
+                        <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '54px minmax(160px, 1.2fr) minmax(160px, 1fr) 150px 100px', alignItems: 'center', gap: 8, padding: '9px 12px', borderTop: '1px solid var(--border-color)' }}>
+                          <strong style={{ textAlign: 'center' }}>{index + 1}</strong>
+                          <select className="form-control" value={row.countId} onChange={e => updateMultipleTypeRow(row.id, 'countId', e.target.value)} required disabled={!issuedCountOptions.length}>
+                            <option value="">-- Select Issued Count --</option>
+                            {issuedCountOptions.map(count => (
+                              <option key={count.countId} value={count.countId}>{count.countName} ({count.countNumber ?? (String(count.countName).match(/\d+(?:\.\d+)?/)?.[0] || '-')})</option>
+                            ))}
+                          </select>
+                          <select className="form-control" value={row.tickitId} onChange={e => updateMultipleTypeRow(row.id, 'tickitId', e.target.value)}>
+                            <option value="">-- No Tickit --</option>
+                            {row.tickitId && !yarnLines.some(line => getAllocatedLineCountId(line) === String(row.countId) && getAllocatedLineTickitId(line) === String(row.tickitId)) && (
+                              <option value={row.tickitId}>Selected Tickit (not issued for this count)</option>
+                            )}
+                            {tickits.filter(ticket => ticket.active !== false && yarnLines.some(line =>
+                              Number(line.givenBags ?? line.bags ?? 0) > 0
+                              && getAllocatedLineCountId(line) === String(row.countId)
+                              && getAllocatedLineTickitId(line) === String(ticket.tickitId)
+                            )).map(ticket => (
+                              <option key={ticket.tickitId} value={ticket.tickitId}>{ticket.tickitName}{ticket.party?.partyName ? ` · ${ticket.party.partyName}` : ''}</option>
+                            ))}
+                          </select>
+                          <input type="number" className="form-control" min="1" step="1" inputMode="numeric" value={row.ratio} onChange={e => updateMultipleTypeRow(row.id, 'ratio', e.target.value)} required />
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
+                            <button type="button" className="btn-icon" onClick={() => moveMultipleTypeRow(index, -1)} disabled={index === 0} title="Move count up" aria-label={`Move count row ${index + 1} up`}><ArrowUp size={14} /></button>
+                            <button type="button" className="btn-icon" onClick={() => moveMultipleTypeRow(index, 1)} disabled={index === multipleTypeRows.length - 1} title="Move count down" aria-label={`Move count row ${index + 1} down`}><ArrowDown size={14} /></button>
+                            <button type="button" className="btn-icon" onClick={() => removeMultipleTypeRow(row.id)} disabled={multipleTypeRows.length <= 2} title="Remove count row" aria-label={`Remove count row ${index + 1}`}><Trash2 size={14} /></button>
+                          </div>
+                        </div>
+                      ))}
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 12, padding: '12px 14px', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--surface-muted, #f8fafc)' }}>
+                      <div style={{ fontWeight: 700, marginBottom: 7 }}>One repeating cycle · {multiplePatternLength || 0} threads</div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                        {multiplePatternParts.length ? multiplePatternParts.map((countName, index) => (
+                          <Fragment key={`${countName}-${index}`}>
+                            {index > 0 && <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>→</span>}
+                            <span className="badge badge-info">{countName}</span>
+                          </Fragment>
+                        )) : <span style={{ color: 'var(--text-muted)' }}>Choose counts and ratios to preview the thread sequence.</span>}
+                        {multiplePatternLength > multiplePatternParts.length && <span style={{ color: 'var(--text-muted)', fontSize: '.82rem' }}>+ {multiplePatternLength - multiplePatternParts.length} more threads</span>}
+                        {multiplePatternLength > 0 && <span aria-hidden="true" style={{ color: 'var(--primary-blue)' }}>↻</span>}
+                      </div>
+                      {selectedCountNumber > 0 && <small style={{ display: 'block', marginTop: 8, color: 'var(--text-muted)' }}>Effective count for measure calculations: {selectedCountNumber.toFixed(2)}</small>}
+                    </div>
+                  </div>
+                )}
 
                 {/* QUALITY */}
 
@@ -3340,16 +3889,13 @@ export const SizingSetsView = () => {
                 <div
                   className="form-group"
                 >
-                  <label>Net Cone Weight (Kg)</label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    className="form-control"
-                    value={header.cone ?? (totals.weightKg || '')}
-                    onChange={e => updateHeader('cone', e.target.value)}
-                  />
+                  <label>{header.setType === 'MULTIPLE_TYPE' ? 'Net Cone Weight by Issued Count' : 'Net Cone Weight (Kg)'}</label>
+                  <div className="form-control" style={{ background: 'var(--surface-muted)', fontWeight: 600 }}>
+                    {header.setType === 'MULTIPLE_TYPE'
+                      ? 'Calculated separately per count from Issue Yarn'
+                      : netConeWeight > 0 ? netConeWeight.toFixed(6) : 'Calculated from Yarn Inward'}
+                  </div>
+                  <small className="text-muted">Weight per bag ÷ cones per bag from the selected order or allocations</small>
                 </div>
 
                 <div className="form-group">
@@ -3370,7 +3916,12 @@ export const SizingSetsView = () => {
                   <h3>Tara / Part Details</h3>
                   <span className="badge badge-info">{taraPartRows.length} Rows</span>
                 </div>
-                <button type="button" className="btn btn-primary" onClick={addTaraPartRow}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={addTaraPartRow}
+                  disabled={hasCountSpecificDetails && !taraCountOptions.length}
+                >
                   <Plus size={16} /> Add Row
                 </button>
               </div>
@@ -3379,10 +3930,19 @@ export const SizingSetsView = () => {
                   <thead>
                     <tr>
                       <th>Pass / Row No</th>
-                      <th>Starting Measure (m)</th>
+                      {hasCountSpecificDetails && <th>Issued Yarn Count</th>}
+                      {hasCountSpecificDetails && <th>Measure Type</th>}
+                      {hasRowSpecificDetails && <>
+                        <th>Order No</th>
+                        <th>Party Name</th>
+                        <th>Quality</th>
+                        <th>Lasa</th>
+                      </>}
                       <th>Tara</th>
                       <th>Part</th>
                       <th>Total Ends</th>
+                      {header.setType === 'MULTIPLE_TYPE' && <th>Net Cone Weight (Kg / Cone)</th>}
+                      <th>Starting Measure (m)</th>
                       <th>Available Measure / Part (m)</th>
                       <th>Used Measure / Part (m)</th>
                       <th>Action</th>
@@ -3392,7 +3952,87 @@ export const SizingSetsView = () => {
                     {taraPartCalculations.map(row => (
                       <tr key={row.id}>
                         <td>{row.rowNo}</td>
-                        <td>{row.startingMeasure ? row.startingMeasure.toFixed(3) : '0'}</td>
+                        {hasCountSpecificDetails && (
+                          <td>
+                            <select
+                              className="form-control"
+                              value={row.countId ?? ''}
+                              onChange={e => updateTaraPartRow(row.id, 'countId', e.target.value)}
+                              required
+                              disabled={!taraCountOptions.length}
+                            >
+                              <option value="">-- Select Pattern Count --</option>
+                              {row.countId && !taraCountOptions.some(count => String(count.countId) === String(row.countId)) && (
+                                <option value={row.countId}>
+                                  {yarnCounts.find(count => String(count.countId) === String(row.countId))?.countName || `Count ${row.countId}`} (not in pattern)
+                                </option>
+                              )}
+                              {taraCountOptions.map(count => (
+                                <option key={count.countId} value={count.countId}>{count.countName}</option>
+                              ))}
+                            </select>
+                          </td>
+                        )}
+                        {hasCountSpecificDetails && (
+                          <td>
+                            <select
+                              className="form-control"
+                              value={row.measureType || 'REGULAR'}
+                              onChange={e => updateTaraPartRow(row.id, 'measureType', e.target.value)}
+                            >
+                              <option value="REGULAR">Regular</option>
+                              <option value="SPLIT">Split</option>
+                            </select>
+                          </td>
+                        )}
+                        {hasRowSpecificDetails && <>
+                          <td>
+                            <select
+                              className="form-control"
+                              value={row.orderNo ?? ''}
+                              onChange={e => handleTaraRowOrderChange(row.id, e.target.value)}
+                            >
+                              <option value="">-- Select Order --</option>
+                              {row.orderNo && !openOrders.some(order => String(order.orderNo) === String(row.orderNo)) && (
+                                <option value={row.orderNo}>{row.orderNo}</option>
+                              )}
+                              {openOrders.map(order => (
+                                <option key={order.orderId} value={order.orderNo}>
+                                  {order.orderNo}{order.party?.partyName ? ` (${order.party.partyName})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <select
+                              className="form-control"
+                              value={row.partyId ?? ''}
+                              onChange={e => handleTaraRowPartyChange(row.id, e.target.value)}
+                            >
+                              <option value="">-- Select Party --</option>
+                              {row.partyId && !taraPartyOptions.some(party => String(party.partyId) === String(row.partyId)) && (
+                                <option value={row.partyId}>{row.partyName || `Party ${row.partyId}`}</option>
+                              )}
+                              {taraPartyOptions.map(party => (
+                                <option key={party.partyId} value={party.partyId}>{party.partyName}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <input
+                              className="form-control"
+                              value={row.quality ?? ''}
+                              onChange={e => updateTaraPartRow(row.id, 'quality', e.target.value)}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className="form-control"
+                              value={row.lasa ?? ''}
+                              onChange={e => updateTaraPartRow(row.id, 'lasa', e.target.value)}
+                            />
+                          </td>
+                        </>}
                         <td>
                           <input
                             type="number"
@@ -3416,6 +4056,10 @@ export const SizingSetsView = () => {
                         <td>
                           <input className="form-control" value={row.totalEnds ?? ''} readOnly />
                         </td>
+                        {header.setType === 'MULTIPLE_TYPE' && (
+                          <td>{row.netConeWeight > 0 ? row.netConeWeight.toFixed(6) : 'No matching Issue Yarn'}</td>
+                        )}
+                        <td>{row.startingMeasure ? row.startingMeasure.toFixed(3) : '0'}</td>
                         <td>
                           <input className="form-control" value={row.availableMeasurePerPart ?? 0} readOnly />
                         </td>
@@ -3430,6 +4074,17 @@ export const SizingSetsView = () => {
                           />
                         </td>
                         <td>
+                          {(hasRowSpecificDetails || hasCountSpecificDetails) && (
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              onClick={() => addTaraPartRow(row.rowNo - 1)}
+                              title={`Add a row after row ${row.rowNo}`}
+                              aria-label={`Add a row after row ${row.rowNo}`}
+                            >
+                              <Plus size={16} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn-icon"
@@ -3447,10 +4102,20 @@ export const SizingSetsView = () => {
                   <tfoot>
                     <tr>
                       <th>Summary</th>
-                      <th />
+                      {hasCountSpecificDetails && <>
+                        <th />
+                        <th />
+                      </>}
+                      {hasRowSpecificDetails && <>
+                        <th />
+                        <th />
+                        <th />
+                        <th />
+                      </>}
                       <th>{summaryTara || ''}</th>
                       <th>{taraPartTotals.totalPart || ''}</th>
                       <th>{taraPartTotals.totalEnds || ''}</th>
+                      <th />
                       <th />
                       <th />
                       <th />
@@ -3459,7 +4124,7 @@ export const SizingSetsView = () => {
                 </table>
               </div>
               <div style={{ color: 'var(--text-muted)', fontSize: '.8rem', marginTop: 8 }}>
-                Starting measure and remaining measure update reactively. Split Set rows carry the previous row's remaining measure forward.
+                Starting and remaining measures update reactively. Split Set rows carry remaining measure forward; Multiple Type rows can choose a pattern count and Regular or Split measure handling.
               </div>
             </div>
 
@@ -4404,6 +5069,12 @@ export const SizingSetsView = () => {
                           {
                             item.setNo
                           }
+                          <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                            <span className="badge badge-subtle">{getSizingSetTypeLabel(item.setType)}</span>
+                            {item.setType === 'MULTIPLE_TYPE' && getMultipleTypeSummary(item.multipleTypeDetails) && (
+                              <small style={{ color: 'var(--text-muted)', fontWeight: 500 }}>{getMultipleTypeSummary(item.multipleTypeDetails)}</small>
+                            )}
+                          </div>
                         </td>
 
 
@@ -4641,6 +5312,7 @@ export const SizingSetsView = () => {
                 ['Set No', viewingSet.setNo],
                 ['Date', formatDate(viewingSet.setDate || viewingSet.outDate) || '-'],
                 ['Order No', viewingSet.order?.orderNo || '-'],
+                ['Set Type', getSizingSetTypeLabel(viewingSet.setType)],
                 ['Firm / Customer', viewingSet.party?.partyName || viewingSet.order?.party?.partyName || '-'],
                 ['Quality', viewingSet.quality || viewingSet.order?.quality || '-'],
                 ['Part No.', viewingSet.partNo || 'Part 1'],
@@ -4663,6 +5335,31 @@ export const SizingSetsView = () => {
               ))}
             </div>
 
+            {viewingSet.setType === 'MULTIPLE_TYPE' && (
+              <>
+                <h4 style={{ margin: '0 0 10px' }}>Repeating Yarn Count Pattern</h4>
+                <div style={{ marginBottom: 10, padding: '10px 12px', borderRadius: 7, background: 'var(--surface-muted, #f8fafc)', color: 'var(--text-main)' }}>
+                  <strong>Pattern:</strong> {getMultipleTypeSummary(viewingSet.multipleTypeDetails) || '-'}
+                </div>
+                <div className="table-responsive" style={{ marginBottom: 20 }}>
+                  <table className="data-table">
+                    <thead><tr><th>Order</th><th>Yarn Count</th><th>Tickit</th><th>Threads per Cycle</th><th>Sizing Count</th></tr></thead>
+                    <tbody>
+                      {parseMultipleTypeDetails(viewingSet.multipleTypeDetails).filter(row => row.countId).map((row, index) => (
+                        <tr key={`${row.countId}-${row.tickitId}-${index}`}>
+                          <td>{index + 1}</td>
+                          <td>{yarnCounts.find(count => String(count.countId) === String(row.countId))?.countName || '-'}</td>
+                          <td>{tickits.find(ticket => String(ticket.tickitId) === String(row.tickitId))?.tickitName || '-'}</td>
+                          <td>{row.ratio}</td>
+                          <td>{row.sizingCount ? Number(row.sizingCount).toFixed(2) : '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
             <h4 style={{ margin: '0 0 10px' }}>Yarn Details</h4>
             <div className="table-responsive">
               <table className="data-table">
@@ -4683,6 +5380,68 @@ export const SizingSetsView = () => {
                       </tr>
                     ))
                     : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>No yarn rows available.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+
+            <h4 style={{ margin: '20px 0 10px' }}>Tara / Part Details</h4>
+            <div className="table-responsive">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Pass / Row</th>
+                    {viewingSet.setType === 'MULTIPLE_TYPE' && <>
+                      <th>Issued Yarn Count</th>
+                      <th>Measure Type</th>
+                    </>}
+                    <th>Order No</th>
+                    <th>Party</th>
+                    <th>Yarn Count</th>
+                    <th>Quality</th>
+                    <th>Lasa</th>
+                    <th>Tara</th>
+                    <th>Part</th>
+                    <th>Total Ends</th>
+                    <th>Starting Measure (m)</th>
+                    <th>Available / Part (m)</th>
+                    <th>Used / Part (m)</th>
+                    <th>Remaining Measure (m)</th>
+                    <th>Sizing Output (m)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parseSavedTaraPartRows(viewingSet.taraPartDetails).length
+                    ? parseSavedTaraPartRows(viewingSet.taraPartDetails).map((row, index) => {
+                      const allocatedCount = (viewingSet.yarnLines || []).find(line =>
+                        String(line.count?.countId || line.countId || '') === String(row.countId || '')
+                      )?.count?.countName;
+                      const setCount = String(viewingSet.count?.countId || '') === String(row.countId || '')
+                        ? viewingSet.count?.countName
+                        : null;
+                      return (
+                        <tr key={`${row.rowNo || index}-${row.countId || ''}`}>
+                          <td>{row.rowNo ?? index + 1}</td>
+                          {viewingSet.setType === 'MULTIPLE_TYPE' && <>
+                            <td>{yarnCounts.find(count => String(count.countId) === String(row.countId || ''))?.countName || '-'}</td>
+                            <td>{row.measureType === 'SPLIT' ? 'Split' : 'Regular'}</td>
+                          </>}
+                          <td>{row.orderNo || (String(viewingSet.order?.orderId || '') === String(row.orderId || '') ? viewingSet.order?.orderNo : '') || '-'}</td>
+                          <td>{row.partyName || (String(viewingSet.party?.partyId || '') === String(row.partyId || '') ? viewingSet.party?.partyName : '') || '-'}</td>
+                          <td>{allocatedCount || setCount || row.countId || '-'}</td>
+                          <td>{row.quality || '-'}</td>
+                          <td>{row.lasa || '-'}</td>
+                          <td>{row.tara ?? '-'}</td>
+                          <td>{row.part ?? '-'}</td>
+                          <td>{row.totalEnds ?? '-'}</td>
+                          <td>{row.startingMeasure ?? '-'}</td>
+                          <td>{row.availableMeasurePerPart ?? '-'}</td>
+                          <td>{row.usedMeasure ?? '-'}</td>
+                          <td>{row.remainingMeasure ?? '-'}</td>
+                          <td>{row.sizingOutputMeters ?? '-'}</td>
+                        </tr>
+                      );
+                    })
+                    : <tr><td colSpan={viewingSet.setType === 'MULTIPLE_TYPE' ? 16 : 14} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>No Tara / Part rows were saved for this sizing set.</td></tr>}
                 </tbody>
               </table>
             </div>

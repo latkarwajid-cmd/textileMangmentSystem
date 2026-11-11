@@ -29,8 +29,14 @@ public class FabricOrder {
     private LocalDate orderDate;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "party_id", nullable = false)
+    @JoinColumn(name = "party_id")
     private Parties party;
+
+    @Column(name = "open_order", nullable = false)
+    private Boolean openOrder = false;
+
+    @Column(name = "original_open_order_no", length = 50)
+    private String originalOpenOrderNo;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "count_id")
@@ -46,6 +52,9 @@ public class FabricOrder {
 
     @Column(name = "quality", length = 255)
     private String quality;
+
+    @Column(name = "lasa", length = 255)
+    private String lasa;
 
     @Column(name = "rate", precision = 12, scale = 2)
     private BigDecimal rate;

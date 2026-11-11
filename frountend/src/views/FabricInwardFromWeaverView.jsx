@@ -15,7 +15,6 @@ const emptyForm = () => ({
   meter: '',
   weight: '',
   weightGramPerMeter: '',
-  pick: '',
   tagaRows: [emptyTagaRow()],
 });
 
@@ -98,6 +97,7 @@ export const FabricInwardFromWeaverView = () => {
   const [saving, setSaving] = useState(false);
   const [documentFile, setDocumentFile] = useState(null);
   const [extracting, setExtracting] = useState(false);
+  const [tagaRowsToAdd, setTagaRowsToAdd] = useState('1');
 
   const fetchData = async () => {
     setLoading(true);
@@ -211,6 +211,7 @@ export const FabricInwardFromWeaverView = () => {
     setEditingRecord(null);
     setForm(emptyForm());
     setDocumentFile(null);
+    setTagaRowsToAdd('1');
     setFormOpen(true);
   };
 
@@ -228,7 +229,6 @@ export const FabricInwardFromWeaverView = () => {
       meter: record.meter ?? '',
       weight: record.weight ?? '',
       weightGramPerMeter: calculateWeightGramPerMeter(record.weight, record.meter),
-      pick: record.pick ?? '',
       tagaRows: Array.isArray(record.tagaRows) && record.tagaRows.length ? record.tagaRows.map(row => ({
         tagaNo: row.tagaNo ?? '', meter: row.meter ?? '', weight: row.weight ?? '', gram: row.gram ?? '', lNo: row.lNo ?? '',
       })) : [emptyTagaRow()],
@@ -276,7 +276,6 @@ export const FabricInwardFromWeaverView = () => {
         meter: Number(form.meter),
         weight: Number(form.weight),
         weightGramPerMeter: form.weightGramPerMeter === '' ? null : Number(form.weightGramPerMeter),
-        pick: form.pick === '' ? null : Number(form.pick),
         tagaRows: tagaRows
           .filter(row => row.tagaNo || row.meter || row.weight || row.gram || row.lNo)
           .map((row, index) => ({
@@ -321,10 +320,20 @@ export const FabricInwardFromWeaverView = () => {
     };
   });
 
-  const addTagaRow = () => setForm(previous => ({
-    ...previous,
-    tagaRows: [...(Array.isArray(previous.tagaRows) ? previous.tagaRows : [emptyTagaRow()]), emptyTagaRow()],
-  }));
+  const addTagaRow = () => {
+    const count = Number(tagaRowsToAdd);
+    if (!Number.isInteger(count) || count < 1) {
+      addToast('Enter a whole number of rows greater than zero', 'error');
+      return;
+    }
+    setForm(previous => {
+      const currentRows = Array.isArray(previous.tagaRows) ? previous.tagaRows : [emptyTagaRow()];
+      return {
+        ...previous,
+        tagaRows: [...currentRows, ...Array.from({ length: count }, emptyTagaRow)],
+      };
+    });
+  };
 
   const extractTagaDetails = async () => {
     if (!documentFile) {
@@ -352,7 +361,6 @@ export const FabricInwardFromWeaverView = () => {
           extractedRows.length ? totals.weight : extracted.weight == null ? previous.weight : extracted.weight,
           extractedRows.length ? totals.meter : extracted.meter == null ? previous.meter : extracted.meter
         ),
-        pick: extracted.pick == null ? previous.pick : String(extracted.pick),
         tagaRows: extractedRows.length ? [...extractedRows, emptyTagaRow()] : previous.tagaRows,
       }));
       addToast(`Extracted ${extractedRows.length} Taga detail row(s). Review the values before saving.`, 'success');
@@ -422,13 +430,12 @@ export const FabricInwardFromWeaverView = () => {
                 <th>Meter</th>
                 <th>Weight (Kg)</th>
                 <th>Weight (Gram / Meter)</th>
-                <th>Pick</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="14" style={{ textAlign: 'center', padding: 28 }}>Loading fabric inward records...</td></tr>
+                <tr><td colSpan="13" style={{ textAlign: 'center', padding: 28 }}>Loading fabric inward records...</td></tr>
               ) : records.length ? records.map((record, index) => (
                 <tr key={record.fabricInwardId}>
                   <td>{index + 1}</td>
@@ -443,7 +450,6 @@ export const FabricInwardFromWeaverView = () => {
                   <td>{record.meter ?? '-'}</td>
                   <td>{record.weight ?? '-'}</td>
                   <td>{record.weightGramPerMeter ?? '-'}</td>
-                  <td>{record.pick ?? '-'}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button type="button" className="btn-icon" title="View record" onClick={() => setViewingRecord(record)}><Eye size={15} /></button>
@@ -453,7 +459,7 @@ export const FabricInwardFromWeaverView = () => {
                   </td>
                 </tr>
               )) : (
-                <tr><td colSpan="14" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>No fabric inward records yet.</td></tr>
+                <tr><td colSpan="13" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>No fabric inward records yet.</td></tr>
               )}
             </tbody>
           </table>
@@ -573,10 +579,6 @@ export const FabricInwardFromWeaverView = () => {
               <label>Weight Gram per Meter *</label>
               <input type="number" min="0" step="0.001" className="form-control" value={form.weightGramPerMeter} readOnly placeholder="Calculated from weight and meter" />
             </div>
-            <div className="form-group">
-              <label>Pick</label>
-              <input type="number" min="0" step="0.001" className="form-control" value={form.pick} onChange={event => setForm(previous => ({ ...previous, pick: event.target.value }))} />
-            </div>
           </div>
           <div className="section-card" style={{ marginTop: 18 }}>
             <div className="section-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -584,7 +586,21 @@ export const FabricInwardFromWeaverView = () => {
                 <h4 style={{ margin: 0 }}>Taga Details</h4>
                 <span style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>Add individual taga measurements and L No.</span>
               </div>
-              <button type="button" className="btn btn-secondary" onClick={addTagaRow}><Plus size={15} /> Add Row</button>
+              <div style={{ display: 'flex', alignItems: 'end', gap: 8 }}>
+                <div className="form-group" style={{ margin: 0, width: 110 }}>
+                  <label htmlFor="fabric-inward-taga-row-count">Rows to add</label>
+                  <input
+                    id="fabric-inward-taga-row-count"
+                    type="number"
+                    min="1"
+                    step="1"
+                    className="form-control"
+                    value={tagaRowsToAdd}
+                    onChange={event => setTagaRowsToAdd(event.target.value)}
+                  />
+                </div>
+                <button type="button" className="btn btn-secondary" onClick={addTagaRow}><Plus size={15} /> Add Row</button>
+              </div>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--border-color, #e5eaf1)' }}>
               <div className="form-group" style={{ margin: 0, flex: '1 1 280px' }}>
@@ -645,7 +661,6 @@ export const FabricInwardFromWeaverView = () => {
               ['Meter', viewingRecord.meter],
               ['Weight (Kg)', viewingRecord.weight],
               ['Weight (Gram / Meter)', viewingRecord.weightGramPerMeter],
-              ['Pick', viewingRecord.pick],
             ].map(([label, value]) => (
               <div key={label}>
                 <div style={{ color: 'var(--text-muted)', fontSize: '.78rem' }}>{label}</div>

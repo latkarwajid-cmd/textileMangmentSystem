@@ -30,7 +30,7 @@ const formatDate = (date) => {
 };
 
 export const YarnInwardView = () => {
-  const { currentTab, parties, fabricOrders, tickits, yarnCounts, sizingUnits, yarnStorageLocations, addToast } = useApp();
+  const { currentTab, parties, fabricOrders, tickits, yarnCounts, sizingUnits, yarnStorageLocations, addToast, refreshMasters } = useApp();
   const [inwardList, setInwardList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -135,11 +135,17 @@ export const YarnInwardView = () => {
 
   const handleOrderChange = orderNo => {
     const order = fabricOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase());
+    const orderTickitId = order?.tickit?.tickitId;
+    const hasActiveOrderTickit = orderTickitId != null
+      && tickits.some(tickit => String(tickit.tickitId) === String(orderTickitId));
+    if (orderTickitId != null && !hasActiveOrderTickit) {
+      addToast(`Fabric order ${order.orderNo} refers to missing Tickit ${orderTickitId}; cleared it from Yarn Inward.`, 'warning');
+    }
     setFormData(prev => ({
       ...prev,
       orderId: order?.orderId || '',
       countId: order?.count?.countId || '',
-      tickitId: order?.tickit?.tickitId || '',
+      tickitId: hasActiveOrderTickit ? String(orderTickitId) : '',
       supplierId: order?.party?.partyId || '',
     }));
   };
@@ -217,15 +223,22 @@ export const YarnInwardView = () => {
  
       };
 
+      let savedInward;
       if (editingItem) {
-        await api.yarnInward.update(editingItem.yarnInwardId, payload);
-        addToast('Yarn Inward updated successfully', 'success');
+        savedInward = await api.yarnInward.update(editingItem.yarnInwardId, payload);
       } else {
-        await api.yarnInward.create(payload);
-        addToast('Yarn Inward created successfully', 'success');
+        savedInward = await api.yarnInward.create(payload);
       }
+      const missingSelectedTickit = payload.tickitId && !savedInward?.tickit;
+      addToast(
+        missingSelectedTickit
+          ? `Yarn Inward ${editingItem ? 'updated' : 'created'}; Tickit ${payload.tickitId} is missing from the master list, so it was left unlinked.`
+          : `Yarn Inward ${editingItem ? 'updated' : 'created'} successfully`,
+        missingSelectedTickit ? 'warning' : 'success'
+      );
       setIsModalOpen(false);
       fetchInwardList();
+      if (missingSelectedTickit) refreshMasters();
     } catch (err) {
       addToast(err.message || 'Error saving inward record', 'error');
     }

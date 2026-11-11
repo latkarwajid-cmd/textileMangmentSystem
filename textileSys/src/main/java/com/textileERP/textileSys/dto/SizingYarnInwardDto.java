@@ -46,6 +46,12 @@ public class SizingYarnInwardDto {
 
     private BigDecimal emptyConeTareGrams;
 
+    private BigDecimal netYarnConsumedKg;
+
+    private String sizingCount;
+
+    private String multipleTypeDetails;
+
     private Long partyId;
 
     private String remark;

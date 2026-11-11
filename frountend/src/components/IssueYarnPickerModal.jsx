@@ -18,6 +18,7 @@ export const IssueYarnPickerModal = ({
   showSetNo = false,
   showConeDetails = false,
   showSizingType = false,
+  weavingSetNo = '',
 }) => {
   const columnCount = 11 + (showSetNo ? 1 : 0) + (showConeDetails ? 2 : 0) + (showSizingType ? 1 : 0);
 
@@ -43,9 +44,22 @@ export const IssueYarnPickerModal = ({
             <option value="all">All Stock</option>
             <option value="yarnIn">Fresh Yarn</option>
             <option value="sizingIn">Returned Yarn</option>
+            <option value="weavingRemainder">Yarn Remaining from Weaving</option>
           </select>
         </div>
 
+        <div className="section-card-header" style={{ padding: '4px 0' }}>
+          <h4 style={{ margin: 0 }}>
+            {sourceFilter === 'weavingRemainder'
+              ? `Yarn Remaining from Weaving${weavingSetNo ? ` — Set ${weavingSetNo}` : ''}`
+              : 'Available Yarn Stock'}
+          </h4>
+          <span>
+            {sourceFilter === 'weavingRemainder'
+              ? 'Remaining amount by yarn count and source gatepass'
+              : 'Select stock by source, count, and gatepass'}
+          </span>
+        </div>
         <div className="table-responsive">
           <table className="data-table">
             <thead>
@@ -57,8 +71,8 @@ export const IssueYarnPickerModal = ({
                 {showSizingType && <th>Sizing Type</th>}
                 <th>Count</th>
                 <th>Tickit</th>
-                <th>Available Bags</th>
-                <th>Given Bags</th>
+                <th>Available Bags / Kg</th>
+                <th>Given Bags / Kg</th>
                 {showConeDetails && <th>Cone/Bag</th>}
                 {showConeDetails && <th>Total Cones</th>}
                 <th>{showConeDetails ? 'Given Cones' : 'Cone'}</th>
@@ -107,7 +121,7 @@ export const IssueYarnPickerModal = ({
                     <CalculatorInput
                       min="0"
                       max={row.remainingBags}
-                      step="1"
+                      step={row.sourceType === 'weavingRemainder' ? '0.001' : '1'}
                       className="form-control"
                       value={row.issueBags}
                       disabled={!row.checked}
@@ -128,7 +142,7 @@ export const IssueYarnPickerModal = ({
                       placeholder="Cone"
                     />
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 600 }}>{Number(row.weightPerBag || 0).toFixed(2)}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 600 }}>{row.sourceType === 'weavingRemainder' ? '-' : Number(row.weightPerBag || 0).toFixed(2)}</td>
                   <td style={{ textAlign: 'right', fontWeight: 600 }}>
                     {(Number(row.issueBags || 0) * Number(row.weightPerBag || 0)).toFixed(2)}
                   </td>

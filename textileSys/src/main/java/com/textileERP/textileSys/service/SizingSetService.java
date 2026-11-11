@@ -28,7 +28,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -287,7 +289,8 @@ public class SizingSetService {
         map.put("partNo", set.getPartNo() != null ? set.getPartNo() : "");
         map.put("lasa", set.getLasa() != null ? set.getLasa() : "");
         map.put("taraPartDetails", set.getTaraPartDetails());
-        map.put("setType", set.getSetType() != null ? set.getSetType() : "REGULAR_SET");
+        map.put("setType", normalizeSetType(set.getSetType()));
+        map.put("multipleTypeDetails", set.getMultipleTypeDetails());
 
         // Raw Yarn Issued Metrics for Pink Slip Reconciliation
         BigDecimal issuedBags = set.getBags();
@@ -311,6 +314,35 @@ public class SizingSetService {
         map.put("issuedBags", issuedBags != null ? issuedBags : BigDecimal.ZERO);
         map.put("issuedCones", issuedCones != null ? issuedCones : BigDecimal.ZERO);
         map.put("issuedWeightKg", issuedWeight != null ? issuedWeight : BigDecimal.ZERO);
+
+        Map<Long, Map<String, Object>> issuedByCount = new LinkedHashMap<>();
+        if (set.getYarnLines() != null) {
+            for (SizingSetYarnLine line : set.getYarnLines()) {
+                YarnCount lineCount = line.getCount();
+                if (lineCount == null && line.getYarnInward() != null) {
+                    lineCount = line.getYarnInward().getCount();
+                }
+                if (lineCount == null && line.getSizingInward() != null) {
+                    lineCount = line.getSizingInward().getCount();
+                }
+                if (lineCount == null || lineCount.getCountId() == null) continue;
+                YarnCount issuedCount = lineCount;
+
+                Map<String, Object> countEntry = issuedByCount.computeIfAbsent(issuedCount.getCountId(), countKey -> {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("countId", countKey);
+                    entry.put("countName", issuedCount.getCountName());
+                    entry.put("bags", BigDecimal.ZERO);
+                    entry.put("weightKg", BigDecimal.ZERO);
+                    return entry;
+                });
+                BigDecimal lineBags = line.getBags() != null ? line.getBags() : BigDecimal.ZERO;
+                BigDecimal lineWeight = line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO;
+                countEntry.put("bags", ((BigDecimal) countEntry.get("bags")).add(lineBags));
+                countEntry.put("weightKg", ((BigDecimal) countEntry.get("weightKg")).add(lineWeight));
+            }
+        }
+        map.put("issuedYarnByCount", new ArrayList<>(issuedByCount.values()));
 
 
         return map;
@@ -536,6 +568,12 @@ public class SizingSetService {
     // ============================================================
     // APPLY HEADER
     // ============================================================
+
+    private String normalizeSetType(String setType) {
+        if ("SPLIT_SET".equals(setType)) return "SPLIT_SET";
+        if ("MULTIPLE_TYPE".equals(setType)) return "MULTIPLE_TYPE";
+        return "REGULAR_SET";
+    }
 
     private void applyHeader(
             SizingSet sizingSet,
@@ -827,10 +865,11 @@ public class SizingSetService {
                 request.getTaraPartDetails()
         );
 
-        sizingSet.setSetType(
-                request.getSetType() != null && !request.getSetType().isBlank()
-                        ? request.getSetType()
-                        : "REGULAR_SET"
+        sizingSet.setSetType(normalizeSetType(request.getSetType()));
+        sizingSet.setMultipleTypeDetails(
+                "MULTIPLE_TYPE".equals(normalizeSetType(request.getSetType()))
+                        ? request.getMultipleTypeDetails()
+                        : null
         );
 
         sizingSet.setSizingReceivedKhart(

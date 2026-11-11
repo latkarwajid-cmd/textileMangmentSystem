@@ -20,6 +20,10 @@ public class BeamInwardDto {
 
     private Long sizingSetId;
 
+    private Integer sourceRowNo;
+
+    private String countMixDetails;
+
     private Long orderId;
 
     private Long sizingId;

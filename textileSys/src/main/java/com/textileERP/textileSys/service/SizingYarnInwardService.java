@@ -174,7 +174,7 @@ public class SizingYarnInwardService {
             SizingYarnInwardDto request
     ) {
 
-        validateBags(request.getBags());
+        validateReturnQuantities(request);
 
         SizingYarnInward entity =
                 new SizingYarnInward();
@@ -199,7 +199,7 @@ public class SizingYarnInwardService {
             SizingYarnInwardDto request
     ) {
 
-        validateBags(request.getBags());
+        validateReturnQuantities(request);
 
         SizingYarnInward entity =
                 getSizingYarnInwardById(id);
@@ -282,6 +282,17 @@ public class SizingYarnInwardService {
             entity.setSizingSet(
                     sizingSet
             );
+
+            if (dto.getNetYarnConsumedKg() != null) {
+                sizingSet.setSizingConsumption(dto.getNetYarnConsumedKg());
+            }
+            if (dto.getSizingCount() != null && !dto.getSizingCount().isBlank()) {
+                sizingSet.setSizingCount(dto.getSizingCount());
+            }
+            if (dto.getMultipleTypeDetails() != null && !dto.getMultipleTypeDetails().isBlank()) {
+                sizingSet.setMultipleTypeDetails(dto.getMultipleTypeDetails());
+            }
+            sizingSetRepository.save(sizingSet);
 
         } else {
 
@@ -385,13 +396,9 @@ public class SizingYarnInwardService {
             Tickits tickit =
                     tickitsRepository.findById(
                             dto.getTickitId()
-                    ).orElseThrow(() ->
-                            new RuntimeException(
-                                    "Tickit not found with id: "
-                                            + dto.getTickitId()
-                            )
-                    );
+                    ).orElse(null);
 
+            // A stale Tickit reference should not prevent the return from saving.
             entity.setTickit(tickit);
 
         } else {
@@ -450,25 +457,24 @@ public class SizingYarnInwardService {
     }
 
     // =========================================================
-    // VALIDATE BAGS
+    // VALIDATE RETURN QUANTITIES
     // =========================================================
 
-    private void validateBags(
-            BigDecimal bags
-    ) {
+    private void validateReturnQuantities(SizingYarnInwardDto request) {
+        BigDecimal bags = request.getBags();
+        BigDecimal cones = request.getConesReturned();
+        BigDecimal weight = request.getWeightKg();
 
-        if (bags == null) {
-
-            throw new RuntimeException(
-                    "Bags are required"
-            );
+        if ((bags == null || bags.compareTo(BigDecimal.ZERO) <= 0)
+                && (cones == null || cones.compareTo(BigDecimal.ZERO) <= 0)
+                && (weight == null || weight.compareTo(BigDecimal.ZERO) <= 0)) {
+            throw new RuntimeException("Enter returned bags, cones, or weight greater than zero");
         }
 
-        if (bags.compareTo(BigDecimal.ZERO) <= 0) {
-
-            throw new RuntimeException(
-                    "Bags must be greater than 0"
-            );
+        if ((bags != null && bags.compareTo(BigDecimal.ZERO) < 0)
+                || (cones != null && cones.compareTo(BigDecimal.ZERO) < 0)
+                || (weight != null && weight.compareTo(BigDecimal.ZERO) < 0)) {
+            throw new RuntimeException("Returned bags, cones, and weight cannot be negative");
         }
     }
 }

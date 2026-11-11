@@ -102,6 +102,7 @@ CREATE TABLE fabric_orders (
     party_id BIGINT NOT NULL,
 
     quality VARCHAR(255),
+    lasa VARCHAR(255),
     rate DECIMAL(12,2),
 
     ordered_meters DECIMAL(12,3),
@@ -254,6 +255,7 @@ CREATE TABLE sizing_sets (
     total_ends INT,
     sizing_meters DECIMAL(12,3),
     sizing_count VARCHAR(50),
+    multiple_type_details TEXT,
 
     out_date DATE,
     bags DECIMAL(12,3),
@@ -311,8 +313,10 @@ CREATE TABLE sizing_set_yarn_lines (
     bags DECIMAL(12,3),
     cones DECIMAL(12,3),
     weight_kg DECIMAL(10,2),
+    weight_per_bag DECIMAL(12,3),
     remark VARCHAR(500),
     yarn_inward_id BIGINT,
+    sizing_inward_id BIGINT,
 
     CONSTRAINT fk_yarn_line_set
         FOREIGN KEY (sizing_set_id)
@@ -381,6 +385,11 @@ CREATE TABLE sizing_yarn_inward (
         FOREIGN KEY (party_id)
         REFERENCES parties(party_id)
 );
+
+ALTER TABLE sizing_set_yarn_lines
+    ADD CONSTRAINT fk_sizing_line_sizing_inward
+    FOREIGN KEY (sizing_inward_id)
+    REFERENCES sizing_yarn_inward(sizing_inward_id);
 
 
 -- =========================================================
@@ -546,6 +555,7 @@ CREATE TABLE beam_inward (
     beam_id BIGINT PRIMARY KEY AUTO_INCREMENT,
 
     sizing_set_id BIGINT,
+    count_mix_details TEXT,
     order_id BIGINT,
 
     inward_date DATE,
@@ -742,6 +752,7 @@ CREATE TABLE IF NOT EXISTS beam_inward (
     challan_date    DATE,
 
     sizing_set_id   BIGINT,
+    count_mix_details TEXT,
     order_id        BIGINT,
     sizing_id       BIGINT,
     party_id        BIGINT,

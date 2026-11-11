@@ -15,6 +15,10 @@ public class BeamLineItemDto {
 
     private String beamNo;
 
+    private Integer sourceRowNo;
+
+    private String countMixDetails;
+
     private String flangeNo;
 
     private BigDecimal cuts;

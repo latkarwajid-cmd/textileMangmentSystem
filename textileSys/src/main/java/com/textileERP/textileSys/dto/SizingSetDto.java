@@ -60,6 +60,8 @@ public class SizingSetDto {
 
     private String setType;
 
+    private String multipleTypeDetails;
+
     private BigDecimal sizingReceivedKhart;
 
     private BigDecimal sizingFreshYarnReceived;

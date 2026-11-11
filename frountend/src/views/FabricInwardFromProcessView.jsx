@@ -85,13 +85,22 @@ export const FabricInwardFromProcessView = () => {
   ).toFixed(3));
   const shrinkageMeter = Math.max(0, totalSentMeter - totalReceivedMeter);
   const shrinkagePercent = totalSentMeter > 0 ? (shrinkageMeter / totalSentMeter) * 100 : 0;
-  const selectableIssues = issues
-    .filter(issue => !issue.deleted && outstandingLines.some(line =>
-      String(line.issueId) === String(issue.fabricProcessingIssueId)
-    ))
-    .sort((first, second) =>
-      Number(second.fabricProcessingIssueId || 0) - Number(first.fabricProcessingIssueId || 0)
-    );
+  const activeIssues = issues.filter(issue => !issue.deleted);
+  const processNames = [...new Set(activeIssues
+    .map(issue => String(issue.processName || '').trim())
+    .filter(Boolean))]
+    .sort((first, second) => first.localeCompare(second));
+  const processChallans = activeIssues
+    .filter(issue => String(issue.processName || '').trim() === processName)
+    .sort((first, second) => Number(second.fabricProcessingIssueId || 0) - Number(first.fabricProcessingIssueId || 0));
+
+  const selectProcess = value => {
+    setProcessName(value);
+    setSelectedProcessingIssueId('');
+    setReceiptRows([]);
+    setRowsToAdd('1');
+    setDocumentFile(null);
+  };
 
   const openReceipt = () => {
     setProcessName('');
@@ -393,84 +402,162 @@ export const FabricInwardFromProcessView = () => {
 
       <Modal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} title="Add Fabric Inward from Process" size="lg">
         <form onSubmit={submitReceipt}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 18 }}>
-            <div className="form-group" style={{ margin: 0, gridColumn: '1 / -1' }}>
-              <label htmlFor="process-receipt-process">Process Name *</label>
+          <div style={{ display: 'grid', gap: 18 }}>
+            <section style={{ padding: 18, border: '1px solid #dbe5f0', borderRadius: 12, background: '#fff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                <span style={{ display: 'grid', placeItems: 'center', width: 28, height: 28, borderRadius: '50%', background: '#eaf4ff', color: '#0878c9', fontWeight: 700 }}>1</span>
+                <div><strong style={{ display: 'block' }}>Choose a process</strong><small style={{ color: 'var(--text-muted)' }}>Select the unit returning your fabric.</small></div>
+              </div>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label htmlFor="process-receipt-process">Process name *</label>
               <select
                 id="process-receipt-process"
                 className="form-control"
-                value={selectedProcessingIssueId}
-                onChange={event => {
-                  const issue = selectableIssues.find(item =>
-                    String(item.fabricProcessingIssueId) === event.target.value
-                  );
-                  if (issue) selectProcessingIssue(issue);
-                  else {
-                    setSelectedProcessingIssueId('');
-                    setProcessName('');
-                    setReceiptRows([]);
-                  }
-                }}
+                value={processName}
+                onChange={event => selectProcess(event.target.value)}
                 required
               >
-                <option value="">Select a process and processing challan</option>
-                {selectableIssues.map(issue => (
-                  <option key={issue.fabricProcessingIssueId} value={issue.fabricProcessingIssueId}>
-                    {issue.processName || 'Process'} — Challan {issue.processingChallanNo || issue.fabricProcessingIssueId}
-                  </option>
+                <option value="">Select a process</option>
+                {processNames.map(name => (
+                  <option key={name} value={name}>{name}</option>
                 ))}
               </select>
-            </div>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label htmlFor="process-receipt-date">Receipt Date *</label>
-              <input id="process-receipt-date" type="date" className="form-control" value={receiptDate} onChange={event => setReceiptDate(event.target.value)} required />
-            </div>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label htmlFor="process-receipt-challan">Fabric Inward from Process Challan No.</label>
-              <input id="process-receipt-challan" className="form-control" value={challanNo} onChange={event => setChallanNo(event.target.value)} placeholder="Enter receipt challan number" />
-            </div>
+              </div>
+            </section>
+            {processName && (
+              <section style={{ padding: 18, border: '1px solid #dbe5f0', borderRadius: 12, background: '#fff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ display: 'grid', placeItems: 'center', width: 28, height: 28, borderRadius: '50%', background: '#eaf4ff', color: '#0878c9', fontWeight: 700 }}>2</span>
+                    <div><strong style={{ display: 'block' }}>Choose a processing challan</strong><small style={{ color: 'var(--text-muted)' }}>Select a challan with pending Taga to continue.</small></div>
+                  </div>
+                  <span style={{ padding: '5px 9px', borderRadius: 20, background: '#f1f5f9', color: '#475569', fontSize: 12 }}>{processChallans.length} challan{processChallans.length === 1 ? '' : 's'}</span>
+                </div>
+                <div className="table-responsive">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Select</th><th>Process Challan</th><th>Issue Date</th><th>Order No.</th>
+                        <th>Set No.</th><th>Quality</th><th>Taga Pending</th><th>Meter Sent</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {processChallans.length ? processChallans.map(issue => {
+                        const issueLines = (issue.lines || []).filter(line =>
+                          outstandingLines.some(outstanding =>
+                            String(outstanding.fabricProcessingIssueLineId) === String(line.fabricProcessingIssueLineId)
+                          )
+                        );
+                        const pendingMeter = issueLines.reduce((total, line) => total + Number(line.meter || 0), 0);
+                        const isSelected = String(selectedProcessingIssueId) === String(issue.fabricProcessingIssueId);
+                        return (
+                          <tr key={issue.fabricProcessingIssueId} onClick={() => issueLines.length && selectProcessingIssue(issue)} style={{ cursor: issueLines.length ? 'pointer' : 'default', background: isSelected ? '#eff6ff' : undefined }}>
+                            <td>
+                              <input
+                                type="radio"
+                                name="process-receipt-issue"
+                                aria-label={`Select process challan ${issue.processingChallanNo || issue.fabricProcessingIssueId}`}
+                                checked={isSelected}
+                                disabled={!issueLines.length}
+                                onChange={() => selectProcessingIssue(issue)}
+                                onClick={event => event.stopPropagation()}
+                              />
+                            </td>
+                            <td>{issue.processingChallanNo || `#${issue.fabricProcessingIssueId}`}</td>
+                            <td>{issue.issueDate || '-'}</td>
+                            <td>{issue.orderNo || issue.sizingSet?.order?.orderNo || '-'}</td>
+                            <td>{issue.setNo || issue.sizingSet?.setNo || '-'}</td>
+                            <td>{issue.sizingSet?.quality || issue.quality || '-'}</td>
+                            <td><span style={{ display: 'inline-block', minWidth: 28, textAlign: 'center', padding: '3px 8px', borderRadius: 20, background: issueLines.length ? '#dcfce7' : '#f1f5f9', color: issueLines.length ? '#15803d' : '#64748b', fontWeight: 600 }}>{issueLines.length}</span></td>
+                            <td>{pendingMeter.toFixed(3)} m</td>
+                          </tr>
+                        );
+                      }) : (
+                        <tr><td colSpan="8" style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>No processing challans found for this process.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
           </div>
           {selectedIssue && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 16 }}>
-              {[
-                ['PROCESS', processName || '-'],
-                ['QUALITY', selectedIssue.sizingSet?.quality || '-'],
-                ['ORDER NO.', selectedIssue.orderNo || selectedIssue.sizingSet?.order?.orderNo || '-'],
-                ['PROCESS CHALLAN', selectedIssue.processingChallanNo || '-'],
-                ['TOTAL TAGA SENT', processLines.length],
-                ['TOTAL METER GIVEN TO PROCESS', `${totalSentMeter.toFixed(3)} m`],
-              ].map(([label, value]) => (
-                <div key={label} style={{ padding: '11px 13px', borderRadius: 8, background: 'var(--surface-muted, #f5f8fc)', border: '1px solid var(--border-color, #e5eaf1)' }}>
-                  <small style={{ color: 'var(--text-muted)' }}>{label}</small>
-                  <div><strong>{value}</strong></div>
+            <section style={{ marginTop: 18, padding: 18, borderRadius: 14, border: '1px solid #cbdff4', background: '#f6faff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+                <span style={{ display: 'grid', placeItems: 'center', width: 30, height: 30, borderRadius: 9, background: '#dbeafe', color: '#0878c9', fontWeight: 700 }}>3</span>
+                <div><strong style={{ display: 'block', fontSize: 16 }}>Confirm receipt</strong><small style={{ color: 'var(--text-muted)' }}>Review the selected challan, then enter the return details.</small></div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
+                <div style={{ padding: 16, borderRadius: 11, background: '#fff', border: '1px solid #dbe5f0' }}>
+                  <small style={{ color: '#64748b', textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 700 }}>Selected processing challan</small>
+                  <div style={{ marginTop: 5, marginBottom: 12, fontSize: 20, fontWeight: 700, color: '#0f3154' }}>{selectedIssue.processingChallanNo || `#${selectedIssue.fabricProcessingIssueId}`}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px 14px' }}>
+                    {[
+                      ['Process', processName || '-'],
+                      ['Quality', selectedIssue.sizingSet?.quality || '-'],
+                      ['Order no.', selectedIssue.orderNo || selectedIssue.sizingSet?.order?.orderNo || '-'],
+                      ['Set no.', selectedIssue.setNo || selectedIssue.sizingSet?.setNo || '-'],
+                    ].map(([label, value]) => (
+                      <div key={label}><small style={{ display: 'block', color: 'var(--text-muted)' }}>{label}</small><strong>{value}</strong></div>
+                    ))}
+                  </div>
                 </div>
-              ))}
-            </div>
+                <div style={{ padding: 16, borderRadius: 11, background: '#fff', border: '1px solid #dbe5f0' }}>
+                  <strong style={{ display: 'block', marginBottom: 12 }}>Receipt information</strong>
+                  <div style={{ display: 'grid', gap: 12 }}>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label htmlFor="process-receipt-date">Receipt date *</label>
+                      <input id="process-receipt-date" type="date" className="form-control" value={receiptDate} onChange={event => setReceiptDate(event.target.value)} required />
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label htmlFor="process-receipt-challan">Your receipt challan no.</label>
+                      <input id="process-receipt-challan" className="form-control" value={challanNo} onChange={event => setChallanNo(event.target.value)} placeholder="Enter receipt challan number" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 12 }}>
+                {[
+                  ['Taga waiting for receipt', processLines.length, '#fef3c7', '#92400e'],
+                  ['Meter sent to process', `${totalSentMeter.toFixed(3)} m`, '#e0f2fe', '#075985'],
+                  ['Received meter so far', `${totalReceivedMeter.toFixed(3)} m`, '#dcfce7', '#166534'],
+                ].map(([label, value, background, color]) => (
+                  <div key={label} style={{ padding: '12px 14px', borderRadius: 10, background, color }}>
+                    <small style={{ display: 'block', opacity: .85 }}>{label}</small><strong style={{ display: 'block', marginTop: 3, fontSize: 18 }}>{value}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
           {selectedIssue && processLines.length > 0 && (
             <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 10, marginBottom: 14 }}>
-                <div className="form-group" style={{ margin: 0, width: 150 }}>
-                  <label htmlFor="process-receipt-row-count">Rows to add</label>
-                  <input id="process-receipt-row-count" type="number" min="1" step="1" className="form-control" value={rowsToAdd} onChange={event => setRowsToAdd(event.target.value)} />
+              <section style={{ marginTop: 18, padding: 18, borderRadius: 12, border: '1px solid #dbe5f0', background: '#fff' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                  <span style={{ display: 'grid', placeItems: 'center', width: 28, height: 28, borderRadius: '50%', background: '#eaf4ff', color: '#0878c9', fontWeight: 700 }}>4</span>
+                  <div><strong style={{ display: 'block' }}>Record returned Taga</strong><small style={{ color: 'var(--text-muted)' }}>Enter the meter received for each Taga. The total updates automatically.</small></div>
                 </div>
-                <button type="button" className="btn btn-secondary" onClick={addReceiptRows}>
-                  <Plus size={15} /> Add Rows
-                </button>
-                <div className="form-group" style={{ margin: 0, flex: '1 1 260px' }}>
-                  <label htmlFor="process-receipt-document">Upload challan (PDF or JPEG)</label>
-                  <input id="process-receipt-document" type="file" className="form-control" accept="application/pdf,image/jpeg,.pdf,.jpg,.jpeg" onChange={event => setDocumentFile(event.target.files?.[0] || null)} />
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 10, marginBottom: 10 }}>
+                  <div className="form-group" style={{ margin: 0, width: 150 }}>
+                    <label htmlFor="process-receipt-row-count">Rows to add</label>
+                    <input id="process-receipt-row-count" type="number" min="1" step="1" className="form-control" value={rowsToAdd} onChange={event => setRowsToAdd(event.target.value)} />
+                  </div>
+                  <button type="button" className="btn btn-secondary" onClick={addReceiptRows}>
+                    <Plus size={15} /> Add rows
+                  </button>
+                  <div className="form-group" style={{ margin: 0, flex: '1 1 260px' }}>
+                    <label htmlFor="process-receipt-document">Upload receipt challan (PDF/JPEG)</label>
+                    <input id="process-receipt-document" type="file" className="form-control" accept="application/pdf,image/jpeg,.pdf,.jpg,.jpeg" onChange={event => setDocumentFile(event.target.files?.[0] || null)} />
+                  </div>
+                  <button type="button" className="btn btn-secondary" onClick={extractReceiptRows} disabled={!documentFile || extracting}>
+                    {extracting ? <Sparkles size={16} /> : <Upload size={16} />}
+                    {extracting ? 'Reading...' : 'Fill from file'}
+                  </button>
                 </div>
-                <button type="button" className="btn btn-secondary" onClick={extractReceiptRows} disabled={!documentFile || extracting}>
-                  {extracting ? <Sparkles size={16} /> : <Upload size={16} />}
-                  {extracting ? 'Reading challan...' : 'Fill from document'}
-                </button>
-                <small style={{ flexBasis: '100%', color: 'var(--text-muted)' }}>The PDF/JPEG is sent to Gemini for extraction and is not stored by this app. Review extracted values before saving.</small>
-              </div>
+                <small style={{ display: 'block', color: 'var(--text-muted)', marginBottom: 14 }}>Uploaded documents are sent to Gemini for extraction and are not stored. Review all extracted values before saving.</small>
               <div className="table-responsive" style={{ marginBottom: 16 }}>
                 <table className="data-table">
-                  <thead><tr><th>Sr. No.</th><th>Taga No.</th><th>L No.</th><th>Sent Meter</th><th>Received Meter *</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Sr. No.</th><th>Taga No.</th><th>L No.</th><th>Sent meter</th><th>Received meter *</th><th>Action</th></tr></thead>
                   <tbody>
                     {receiptRows.length ? receiptRows.map((row, index) => {
                       const line = processLines.find(item =>
@@ -509,7 +596,7 @@ export const FabricInwardFromProcessView = () => {
                         </tr>
                       );
                     }) : (
-                      <tr><td colSpan="6" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>Add one row for each outstanding Taga or fill rows from a PDF/JPEG challan.</td></tr>
+                      <tr><td colSpan="6" style={{ textAlign: 'center', padding: 26, color: 'var(--text-muted)' }}>Add a row for each pending Taga or fill the rows from a PDF/JPEG receipt challan.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -528,10 +615,11 @@ export const FabricInwardFromProcessView = () => {
                   <input id="process-receipt-shrinkage-percent" type="number" className="form-control" value={shrinkagePercent.toFixed(2)} readOnly />
                 </div>
               </div>
+              </section>
             </>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
             <button type="button" className="btn btn-secondary" onClick={() => setReceiptOpen(false)}><X size={15} /> Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={saving || !selectedIssue || !processLines.length || receiptRows.length !== processLines.length || totalReceivedMeter <= 0}>
               <Save size={15} /> {saving ? 'Saving...' : `Save Receipt (${receiptRows.length} Taga)`}

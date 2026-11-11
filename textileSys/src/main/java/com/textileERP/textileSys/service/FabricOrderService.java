@@ -91,6 +91,9 @@ public class FabricOrderService {
         String clean = orderNo.trim();
         java.util.Optional<FabricOrder> orderOpt = fabricOrderRepository.findActiveByOrderNoIgnoreCase(clean);
         if (orderOpt.isEmpty()) {
+            orderOpt = fabricOrderRepository.findActiveByOriginalOpenOrderNoIgnoreCase(clean);
+        }
+        if (orderOpt.isEmpty()) {
             try {
                 Long id = Long.parseLong(clean);
                 orderOpt = fabricOrderRepository.findById(id);
@@ -109,6 +112,7 @@ public class FabricOrderService {
         details.setPartyId(order.getParty() != null ? order.getParty().getPartyId() : null);
         details.setCustomerName(order.getParty() != null ? order.getParty().getPartyName() : null);
         details.setQuality(order.getQuality());
+        details.setLasa(order.getLasa());
         Integer totalEnds = parseTotalEnds(order.getQuality());
         details.setTotalEnds(totalEnds);
         details.setCone(parseCone(order.getQuality(), totalEnds));
@@ -157,25 +161,32 @@ public class FabricOrderService {
 
     // Create Order
     public FabricOrder createOrder(FabricOrderDto request) {
-        if (request.getPartyId() == null) {
+        boolean openOrder = Boolean.TRUE.equals(request.getOpenOrder());
+        if (request.getPartyId() == null && !openOrder) {
             throw new RuntimeException("Party ID is required for fabric order");
         }
 
-        if (fabricOrderRepository.existsActiveByOrderNoIgnoreCase(request.getOrderNo())) {
-            throw new RuntimeException("Fabric order already exists with order no: " + request.getOrderNo());
+        String orderNo = request.getOrderNo();
+        if (openOrder) {
+            orderNo = nextOpenOrderNo();
+        }
+        if (fabricOrderRepository.existsActiveByOrderNoIgnoreCase(orderNo)) {
+            throw new RuntimeException("Fabric order already exists with order no: " + orderNo);
         }
 
-        Parties party = partiesRepository.findById(request.getPartyId())
+        Parties party = request.getPartyId() == null ? null : partiesRepository.findById(request.getPartyId())
                 .orElseThrow(() -> new RuntimeException("Party not found with id: " + request.getPartyId()));
 
         FabricOrder order = new FabricOrder();
-        order.setOrderNo(request.getOrderNo());
+        order.setOrderNo(orderNo);
+        order.setOpenOrder(openOrder);
         order.setOrderDate(request.getOrderDate() != null ? request.getOrderDate() : LocalDate.now());
         order.setParty(party);
         order.setCount(findCount(request.getCountId()));
         order.setTickit(findTickit(request.getTickitId()));
         order.setSupplier(findParty(request.getSupplierId()));
         order.setQuality(request.getQuality());
+        order.setLasa(request.getLasa());
         order.setRate(request.getRate());
         order.setOrderedMeters(request.getOrderedMeters());
         order.setDispatchedMeters(request.getDispatchedMeters() != null ? request.getDispatchedMeters() : BigDecimal.ZERO);
@@ -190,7 +201,16 @@ public class FabricOrderService {
     public FabricOrder updateOrder(Long id, FabricOrderDto request) {
         FabricOrder order = getOrderById(id);
 
-        if (fabricOrderRepository.findActiveByOrderNoIgnoreCase(request.getOrderNo())
+        String requestedOrderNo = request.getOrderNo();
+        if (Boolean.TRUE.equals(order.getOpenOrder()) && request.getPartyId() != null) {
+            if (requestedOrderNo == null || requestedOrderNo.isBlank()
+                    || requestedOrderNo.equalsIgnoreCase(order.getOrderNo())) {
+                throw new RuntimeException("Enter the customer's order number before assigning this open order");
+            }
+            order.setOriginalOpenOrderNo(order.getOrderNo());
+        }
+
+        if (fabricOrderRepository.findActiveByOrderNoIgnoreCase(requestedOrderNo)
                 .filter(existing -> !existing.getOrderId().equals(id))
                 .isPresent()) {
             throw new RuntimeException("Fabric order already exists with order no: " + request.getOrderNo());
@@ -206,11 +226,13 @@ public class FabricOrderService {
         order.setTickit(findTickit(request.getTickitId()));
         order.setSupplier(findParty(request.getSupplierId()));
 
-        order.setOrderNo(request.getOrderNo());
+        order.setOrderNo(requestedOrderNo);
+        order.setOpenOrder(Boolean.TRUE.equals(request.getOpenOrder()) && request.getPartyId() == null);
         if (request.getOrderDate() != null) {
             order.setOrderDate(request.getOrderDate());
         }
         order.setQuality(request.getQuality());
+        order.setLasa(request.getLasa());
         order.setRate(request.getRate());
         order.setOrderedMeters(request.getOrderedMeters());
         if (request.getDispatchedMeters() != null) {
@@ -226,6 +248,15 @@ public class FabricOrderService {
         FabricOrder savedOrder = fabricOrderRepository.save(order);
         synchronizeRelatedQuality(savedOrder.getOrderId(), savedOrder.getQuality());
         return savedOrder;
+    }
+
+    private String nextOpenOrderNo() {
+        int highest = fabricOrderRepository.findAll().stream()
+                .flatMap(order -> java.util.stream.Stream.of(order.getOrderNo(), order.getOriginalOpenOrderNo()))
+                .filter(no -> no != null && no.matches("(?i)OP-\\d+"))
+                .mapToInt(no -> Integer.parseInt(no.substring(3)))
+                .max().orElse(0);
+        return "OP-" + (highest + 1);
     }
 
     private void synchronizeRelatedQuality(Long orderId, String quality) {
@@ -263,8 +294,9 @@ public class FabricOrderService {
     }
 
     private Tickits findTickit(Long id) {
-        return id == null ? null : tickitsRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Tickit not found with id: " + id));
+        // Tickit is optional on a fabric order. A stale selection should not block
+        // creating/updating the order; persist it without the missing reference.
+        return id == null ? null : tickitsRepository.findById(id).orElse(null);
     }
 
     private Parties findParty(Long id) {

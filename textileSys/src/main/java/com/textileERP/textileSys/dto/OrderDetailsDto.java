@@ -15,6 +15,7 @@ public class OrderDetailsDto {
     private Long partyId;
     private String customerName;
     private String quality;
+    private String lasa;
     private Integer totalEnds;
     private BigDecimal cone;
     private Long countId;

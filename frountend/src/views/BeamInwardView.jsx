@@ -3,6 +3,8 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import {
   ArrowDownLeft,
+  ChevronDown,
+  ChevronRight,
   Plus,
   Trash2,
   Edit2,
@@ -117,8 +119,6 @@ const createEmptyHeader = () => ({
   countAndTicket: '',
   lasa: '',
   totalEnds: '',
-  sizingCount: '',
-  sizingCountManual: false,
   orderId: '',
   orderNo: '',
   orderFirmName: '',
@@ -129,6 +129,7 @@ const createEmptyBeamRow = (srNo = 1, beamNo = '') => ({
   id: `beam-${Date.now()}-${Math.random()}`,
   srNo: srNo,
   beamNo: beamNo || String(srNo),
+  sourceRowNo: '',
   flangeNo: '',
   cuts: '',
   meter: '',
@@ -139,6 +140,99 @@ const createEmptyBeamRow = (srNo = 1, beamNo = '') => ({
   storedAt: '',
   remark: ''
 });
+
+const readTaraPartRows = sizingSet => {
+  const details = sizingSet?.taraPartDetails;
+  if (Array.isArray(details)) return details;
+  if (typeof details !== 'string' || !details.trim()) return [];
+  try {
+    const parsed = JSON.parse(details);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const readMultipleTypeRows = sizingSet => {
+  const details = sizingSet?.multipleTypeDetails;
+  if (Array.isArray(details)) return details;
+  if (typeof details !== 'string' || !details.trim()) return [];
+  try {
+    const parsed = JSON.parse(details);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const getMultipleTypeMeasureAllocation = sizingSet => {
+  const details = readTaraPartRows(sizingSet);
+  const patternRows = readMultipleTypeRows(sizingSet).filter(row => row?.countId != null);
+  const totalRatio = patternRows.reduce((sum, row) => sum + Math.max(0, Number(row.ratio) || 0), 0);
+  if (totalRatio <= 0) return null;
+
+  const ratiosByCount = new Map();
+  patternRows.forEach(row => {
+    const key = String(row.countId);
+    ratiosByCount.set(key, (ratiosByCount.get(key) || 0) + Math.max(0, Number(row.ratio) || 0));
+  });
+
+  const allocatedMetersByCount = new Map();
+  details.forEach(row => {
+    const ratio = ratiosByCount.get(String(row.countId)) || 0;
+    const measure = Number(row.usedMeasure) || Number(row.sizingOutputMeters) || 0;
+    if (ratio > 0 && measure > 0) {
+      const key = String(row.countId);
+      allocatedMetersByCount.set(key, (allocatedMetersByCount.get(key) || 0) + measure * ratio / totalRatio);
+    }
+  });
+
+  return {
+    totalMeters: [...allocatedMetersByCount.values()].reduce((sum, meters) => sum + meters, 0),
+    allocatedMetersByCount,
+  };
+};
+
+const readBeamCountMix = beam => {
+  const details = beam?.countMixDetails;
+  if (Array.isArray(details)) return details;
+  if (typeof details !== 'string' || !details.trim()) return [];
+  try {
+    const parsed = JSON.parse(details);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const getSizingMeasureSources = sizingSet => {
+  const rows = readTaraPartRows(sizingSet);
+  if (sizingSet?.setType === 'SPLIT_SET') {
+    return rows.map((row, index) => ({
+      sourceRowNo: Number(row.rowNo) || index + 1,
+      label: `Pass ${Number(row.rowNo) || index + 1} · Tara ${row.tara || '-'} / Part ${row.part || '-'}`,
+      capacity: Number(row.usedMeasure) || Number(row.sizingOutputMeters) || 0,
+    }));
+  }
+
+  if (sizingSet?.setType === 'MULTIPLE_TYPE') {
+    const allocation = getMultipleTypeMeasureAllocation(sizingSet);
+    if (allocation?.totalMeters > 0) {
+      return [{
+        sourceRowNo: '',
+        label: 'Whole Set · meters apportioned by count ratio',
+        capacity: allocation.totalMeters,
+      }];
+    }
+  }
+
+  const usedMeasure = rows.reduce((sum, row) => sum + (Number(row.usedMeasure) || 0), 0);
+  return [{
+    sourceRowNo: '',
+    label: 'Whole Set',
+    capacity: usedMeasure || Number(sizingSet?.sizingMeters) || Number(sizingSet?.sizingMtr) || 0,
+  }];
+};
 
 const calculateCutsFromMeter = (meter, lasa) => {
   if (meter == null || String(meter).trim() === '') return '';
@@ -192,6 +286,7 @@ export const BeamInwardView = () => {
 
   // Master Data & Lists
   const [sizingSets, setSizingSets] = useState([]);
+  const [selectedSizingSet, setSelectedSizingSet] = useState(null);
   const [allBeams, setAllBeams] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingLookup, setLoadingLookup] = useState(false);
@@ -202,10 +297,77 @@ export const BeamInwardView = () => {
 
   // Form State: Tab 1 (White Slip - Sized Beams Grid)
   const [beamRows, setBeamRows] = useState(() => initialDraft?.beamRows || [createEmptyBeamRow(1, '1')]);
+  const activeSizingSet = selectedSizingSet
+    || sizingSets.find(set => String(set.sizingSetId) === String(header.sizingSetId))
+    || null;
   const nextBeamNumber = useMemo(() => allBeams.reduce((max, beam) => {
     const number = Number(beam.beamNo);
     return Number.isInteger(number) && number > max ? number : max;
   }, 0) + 1, [allBeams]);
+
+  const sizingMeasureSources = useMemo(() => {
+    if (!activeSizingSet) return [];
+    const sources = getSizingMeasureSources(activeSizingSet);
+    const isSplit = activeSizingSet.setType === 'SPLIT_SET';
+    const previousBeams = allBeams.filter(beam =>
+      String(beam.sizingSet?.sizingSetId || '') === String(activeSizingSet.sizingSetId)
+    );
+    const sourceNumbers = new Set(sources.map(source => source.sourceRowNo));
+    let unassignedLegacyMeters = isSplit
+      ? previousBeams
+        .filter(beam => beam.sourceRowNo == null || !sourceNumbers.has(Number(beam.sourceRowNo)))
+        .reduce((sum, beam) => sum + (Number(beam.meter) || 0), 0)
+      : 0;
+
+    return sources.map(source => {
+      const linkedMeters = previousBeams
+        .filter(beam => isSplit
+          ? sourceNumbers.has(Number(beam.sourceRowNo)) && Number(beam.sourceRowNo) === source.sourceRowNo
+          : true)
+        .reduce((sum, beam) => sum + (Number(beam.meter) || 0), 0);
+      const legacyDeduction = Math.min(unassignedLegacyMeters, Math.max(0, source.capacity - linkedMeters));
+      unassignedLegacyMeters -= legacyDeduction;
+      const previouslyUsed = linkedMeters + legacyDeduction;
+      const enteredThisBatch = beamRows
+        .filter(row => !isSplit || Number(row.sourceRowNo) === source.sourceRowNo)
+        .reduce((sum, row) => sum + (Number(row.meter) || 0), 0);
+      return {
+        ...source,
+        previouslyUsed,
+        enteredThisBatch,
+        remaining: Math.max(0, source.capacity - previouslyUsed - enteredThisBatch),
+      };
+    });
+  }, [activeSizingSet, allBeams, beamRows]);
+  const multipleBeamCountMix = useMemo(() => {
+    if (activeSizingSet?.setType !== 'MULTIPLE_TYPE') return [];
+    const patternRows = readMultipleTypeRows(activeSizingSet).filter(row => row?.countId != null);
+    const totalRatio = patternRows.reduce((sum, row) => sum + (Number(row.ratio) || 0), 0);
+    const measureAllocation = getMultipleTypeMeasureAllocation(activeSizingSet);
+    const groups = new Map();
+    patternRows.forEach(row => {
+      const key = String(row.countId);
+      const group = groups.get(key) || { countId: key, ratio: 0, tickitId: row.tickitId || '' };
+      group.ratio += Number(row.ratio) || 0;
+      groups.set(key, group);
+    });
+    return [...groups.values()].map(group => {
+      const count = yarnCounts.find(item => String(item.countId) === group.countId);
+      const tickit = tickits.find(item => String(item.tickitId) === String(group.tickitId));
+      const detail = patternRows.find(row => String(row.countId) === group.countId);
+      return {
+        ...group,
+        countName: count?.countName || detail?.countName || `Count ${group.countId}`,
+        tickitName: tickit?.tickitName || '',
+        allocatedEnds: totalRatio > 0 ? (Number(activeSizingSet.totalEnds) || Number(header.totalEnds) || 0) * group.ratio / totalRatio : 0,
+        allocatedMeters: measureAllocation?.allocatedMetersByCount.get(group.countId) || 0,
+        sizingCount: detail?.sizingCount == null || detail.sizingCount === '' ? null : Number(detail.sizingCount),
+      };
+    });
+  }, [activeSizingSet, header.totalEnds, tickits, yarnCounts]);
+  const beamReadySizingSets = sizingSets.filter(set =>
+    getSizingMeasureSources(set).some(source => source.capacity > 0)
+  );
 
   useEffect(() => {
     setBeamRows(rows => rows.map((row, index) =>
@@ -266,6 +428,7 @@ export const BeamInwardView = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [flangeSearch, setFlangeSearch] = useState('');
+  const [expandedInwards, setExpandedInwards] = useState({});
 
   // Modals
   const [viewBeamModal, setViewBeamModal] = useState(null);
@@ -354,6 +517,7 @@ export const BeamInwardView = () => {
     setBeamRows([createEmptyBeamRow(1, String(nextBeamNumber))]);
 
     if (!selectedSetId) {
+      setSelectedSizingSet(null);
       setHeader(prev => ({
         ...prev,
         sizingSetId: '',
@@ -400,6 +564,7 @@ export const BeamInwardView = () => {
       }
 
       const targetSet = fullSet || sizingSets.find(s => String(s.sizingSetId) === String(selectedSetId)) || {};
+      setSelectedSizingSet(targetSet);
 
       // Party / Client
       const partyObj = targetSet.party || targetSet.order?.party || null;
@@ -510,6 +675,30 @@ export const BeamInwardView = () => {
         tickitId = targetSet.order.tickit.tickitId || '';
       }
 
+      // A Sizing Set or its yarn lines can retain a stale Tickit ID after a
+      // Tickit is removed from master data. Revalidate against the current
+      // master list before putting that ID into the Beam Inward payload.
+      let currentTickits = tickits;
+      try {
+        const latestTickits = await api.tickits.getAll();
+        if (Array.isArray(latestTickits)) currentTickits = latestTickits;
+      } catch {
+        // Use the already-loaded master list if refreshing it fails.
+      }
+      const tickitById = currentTickits.find(item => String(item.tickitId) === String(tickitId));
+      const tickitsByName = tName
+        ? currentTickits.filter(item => item.tickitName?.trim().toLowerCase() === tName.trim().toLowerCase())
+        : [];
+      const tickitByParty = tickitsByName.find(item => String(item.party?.partyId) === String(partyId));
+      const uniqueTickitByName = tickitsByName.length === 1 ? tickitsByName[0] : null;
+      const resolvedTickit = tickitById || tickitByParty || uniqueTickitByName;
+      const hadUnresolvedTickit = Boolean(tickitId) && !resolvedTickit;
+      tickitId = resolvedTickit?.tickitId || '';
+      tName = resolvedTickit?.tickitName || '';
+      if (hadUnresolvedTickit) {
+        addToast('The Sizing Set references a Tickit that is no longer in Tickits Master. Beam Inward will be saved without a linked Tickit.', 'warning');
+      }
+
       // 4. Construct countAndTicket string
       let countAndTicket = lookup?.countAndTicket || '';
       if (!countAndTicket) {
@@ -560,7 +749,7 @@ export const BeamInwardView = () => {
         quality: quality || prev.quality,
         countId: countId || prev.countId,
         countName: cName || prev.countName,
-        tickitId: tickitId || prev.tickitId,
+        tickitId,
         tickitName: tName || prev.tickitName,
         countAndTicket: countAndTicket || `${cName} ${tName}`.trim(),
         totalEnds: totalEnds ?? prev.totalEnds,
@@ -585,7 +774,7 @@ export const BeamInwardView = () => {
         prev.map(r => ({
           ...r,
           countId: countId || r.countId,
-          tickitId: tickitId || r.tickitId,
+          tickitId,
           countAndTicket: countAndTicket || r.countAndTicket
         }))
       );
@@ -748,8 +937,9 @@ export const BeamInwardView = () => {
     const totalReturnedCones = balanceReturns.reduce((sum, r) => sum + (parseFloat(r.conesReturned) || 0), 0);
     const totalReturnedWeightKg = balanceReturns.reduce((sum, r) => sum + (parseFloat(r.returnedWeightKg) || 0), 0);
 
-    // Net Yarn Consumed (kg) = Net Yarn Issued - Total Returned Weight
-    const netYarnConsumedKg = Math.max(0, netYarnIssuedKg - totalReturnedWeightKg);
+    // Net Yarn Consumed (kg) = Total Yarn Issued to Sizing - Total Yarn Returned
+    // This uses issued gross weight; the separate Net Yarn Issued value still deducts cone tare.
+    const netYarnConsumedKg = Math.max(0, issuedGrossWeight - totalReturnedWeightKg);
 
     return {
       issuedBags,
@@ -764,20 +954,6 @@ export const BeamInwardView = () => {
       netYarnConsumedKg
     };
   }, [reconciliation, balanceReturns]);
-
-  const calculatedSizingCount = useMemo(() => {
-    const receivedBeam = Number(beamTotals.totalMeters);
-    const totalEnds = Number(header.totalEnds);
-    const usedYarn = reconciliationSummary.netYarnConsumedKg;
-    if (!(receivedBeam > 0) || !(totalEnds > 0) || !(usedYarn > 0)) return 0;
-    return (receivedBeam * totalEnds) / (1693.33 * usedYarn);
-  }, [beamTotals.totalMeters, header.totalEnds, reconciliationSummary.netYarnConsumedKg]);
-
-  useEffect(() => {
-    if (!header.sizingCountManual) {
-      setHeader(prev => ({ ...prev, sizingCount: calculatedSizingCount.toFixed(2) }));
-    }
-  }, [calculatedSizingCount, header.sizingCountManual]);
 
   /* =========================================================
      SUBMIT INWARD & RECONCILIATION (Single Workflow)
@@ -798,6 +974,11 @@ export const BeamInwardView = () => {
       addToast('At least one beam record is required in the grid', 'error');
       return;
     }
+    if (activeSizingSet?.setType === 'MULTIPLE_TYPE' && !multipleBeamCountMix.length) {
+      addToast('This Multiple Type Sizing Set has no valid issued yarn count pattern. Update the set before recording beams.', 'error');
+      setEntrySubTab('white-slip');
+      return;
+    }
 
     // Validation: Row Grid (Meters > 0, Cuts > 0)
     for (let i = 0; i < beamRows.length; i++) {
@@ -816,10 +997,46 @@ export const BeamInwardView = () => {
         setEntrySubTab('white-slip');
         return;
       }
+      if (activeSizingSet?.setType === 'SPLIT_SET' && !row.sourceRowNo) {
+        addToast(`Select a Tara / Part source for Beam row #${rowNum}`, 'error');
+        setEntrySubTab('white-slip');
+        return;
+      }
+    }
+
+    for (const source of sizingMeasureSources) {
+      const batchMeters = beamRows
+        .filter(row => activeSizingSet?.setType !== 'SPLIT_SET'
+          || Number(row.sourceRowNo) === source.sourceRowNo)
+        .reduce((sum, row) => sum + (Number(row.meter) || 0), 0);
+      if (batchMeters <= 0) continue;
+      if (source.capacity <= 0) {
+        addToast(`${source.label} has no Used Measure recorded on the Sizing Set`, 'error');
+        setEntrySubTab('white-slip');
+        return;
+      }
+      if (batchMeters > source.remaining + source.enteredThisBatch + 0.001) {
+        addToast(`${source.label} has only ${formatNum(source.remaining + source.enteredThisBatch, 3)} m remaining`, 'error');
+        setEntrySubTab('white-slip');
+        return;
+      }
     }
 
     setSubmitting(true);
     try {
+      let submittedTickitId = header.tickitId;
+      if (submittedTickitId) {
+        const latestTickits = await api.tickits.getAll();
+        const activeTickit = Array.isArray(latestTickits)
+          ? latestTickits.find(item => String(item.tickitId) === String(submittedTickitId))
+          : null;
+        if (!activeTickit) {
+          submittedTickitId = '';
+          setHeader(prev => ({ ...prev, tickitId: '', tickitName: '' }));
+          setBalanceReturns(prev => prev.map(row => ({ ...row, tickitId: '', countAndTicket: header.countName || '' })));
+          addToast(`Tickit ${header.tickitId} is no longer in Tickits Master. Saving this inward without a linked Tickit.`, 'warning');
+        }
+      }
       const payload = {
         inwardNo: header.inwardNo.trim(),
         inwardDate: header.inwardDate || todayDate(),
@@ -831,10 +1048,9 @@ export const BeamInwardView = () => {
         partyId: header.partyId ? Number(header.partyId) : null,
         shed: header.shed?.trim() || null,
         quality: header.quality?.trim() || null,
-        countId: header.countId ? Number(header.countId) : null,
-        tickitId: header.tickitId ? Number(header.tickitId) : null,
+        countId: activeSizingSet?.setType === 'MULTIPLE_TYPE' ? null : (header.countId ? Number(header.countId) : null),
+        tickitId: activeSizingSet?.setType === 'MULTIPLE_TYPE' ? null : (submittedTickitId ? Number(submittedTickitId) : null),
         totalEnds: header.totalEnds ? parseInt(header.totalEnds, 10) : null,
-        sizingCount: header.sizingCount === '' ? calculatedSizingCount.toFixed(2) : header.sizingCount,
         totalBeamsCount: beamRows.length,
         remark: header.remark?.trim() || null,
 
@@ -842,6 +1058,10 @@ export const BeamInwardView = () => {
         beamLines: beamRows.map((r, idx) => ({
           srNo: idx + 1,
           beamNo: String(nextBeamNumber + idx),
+          sourceRowNo: activeSizingSet?.setType === 'SPLIT_SET' ? Number(r.sourceRowNo) : null,
+          countMixDetails: activeSizingSet?.setType === 'MULTIPLE_TYPE'
+            ? JSON.stringify(multipleBeamCountMix)
+            : null,
           flangeNo: r.flangeNo?.trim() || null,
           cuts: parseFloat(r.cuts),
           meter: parseFloat(r.meter),
@@ -870,7 +1090,7 @@ export const BeamInwardView = () => {
               srNo: idx + 1,
               itemType: r.itemType,
               countId: r.countId ? Number(r.countId) : (header.countId ? Number(header.countId) : null),
-              tickitId: r.tickitId ? Number(r.tickitId) : (header.tickitId ? Number(header.tickitId) : null),
+              tickitId: submittedTickitId ? Number(submittedTickitId) : null,
               countAndTicket: r.countAndTicket || header.countAndTicket,
               bagsReturned: r.bagsReturned ? parseFloat(r.bagsReturned) : null,
               conesReturned: r.conesReturned ? parseFloat(r.conesReturned) : null,
@@ -886,6 +1106,7 @@ export const BeamInwardView = () => {
 
       // Reset Form & Generate Next Inward Number
       setHeader(createEmptyHeader());
+      setSelectedSizingSet(null);
       setBeamRows([createEmptyBeamRow(1, String(nextBeamNumber + beamRows.length))]);
       setReconciliation({
         totalIssuedBags: '',
@@ -908,6 +1129,7 @@ export const BeamInwardView = () => {
   const handleResetForm = () => {
     if (window.confirm('Are you sure you want to clear the form?')) {
       setHeader(createEmptyHeader());
+      setSelectedSizingSet(null);
       setBeamRows([createEmptyBeamRow(1, String(nextBeamNumber))]);
       setReconciliation({
         totalIssuedBags: '',
@@ -1025,6 +1247,27 @@ export const BeamInwardView = () => {
       return matchesSearch && matchesStatus;
     });
   }, [allBeams, searchQuery, statusFilter]);
+
+  const groupedInwards = useMemo(() => {
+    const groups = new Map();
+    filteredBeams.forEach(beam => {
+      const key = beam.inwardNo || `beam-${beam.beamId}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(beam);
+    });
+    return [...groups.entries()]
+      .map(([key, beams]) => ({
+        key,
+        beams,
+        firstBeam: beams[0],
+        beamNumbers: [...new Set(beams.map(beam => beam.beamNo).filter(Boolean))],
+        totalMeters: beams.reduce((total, beam) => total + Number(beam.meter || 0), 0),
+        totalNetWeight: beams.reduce((total, beam) => total + Number(beam.netWeight || beam.weightKg || 0), 0),
+      }))
+      .sort((first, second) =>
+        String(second.firstBeam.inwardDate || '').localeCompare(String(first.firstBeam.inwardDate || ''))
+      );
+  }, [filteredBeams]);
 
   // Unique Flange Equipment Tracking Matrix
   const flangeEquipmentList = useMemo(() => {
@@ -1254,9 +1497,9 @@ export const BeamInwardView = () => {
                     style={{ borderColor: header.sizingSetId ? 'var(--primary-blue)' : undefined }}
                   >
                     <option value="">-- Select Sizing Set No --</option>
-                    {sizingSets.map(s => (
+                    {beamReadySizingSets.map(s => (
                       <option key={s.sizingSetId} value={s.sizingSetId}>
-                        {s.setNo} 
+                        {s.setNo} ({s.setType === 'SPLIT_SET' ? 'Split Set' : s.setType === 'MULTIPLE_TYPE' ? 'Multiple Type' : 'Regular Set'})
                         {s.party?.partyName ? `(${s.party.partyName})` : ''}
                       </option>
                     ))}
@@ -1358,25 +1601,6 @@ export const BeamInwardView = () => {
                   />
                 </div>
 
-                <div className="form-group">
-                  <label>Sizing Count</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className="form-control"
-                    value={header.sizingCount ?? ''}
-                    onChange={e => setHeader(prev => ({
-                      ...prev,
-                      sizingCount: e.target.value,
-                      sizingCountManual: true
-                    }))}
-                  />
-                  <small style={{ color: 'var(--text-muted)' }}>
-                    Auto-calculated: {calculatedSizingCount.toFixed(2)}
-                  </small>
-                </div>
-
               </div>
 
       {/* Order Reference Note */}
@@ -1412,6 +1636,41 @@ export const BeamInwardView = () => {
           ========================================================= */}
           {entrySubTab === 'white-slip' && (
             <div className="section-card" style={{ marginBottom: 24 }}>
+              {header.sizingSetId && (
+                <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-color)', background: 'var(--surface-muted)' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 10 }}>Measure Sources</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+                    {sizingMeasureSources.map(source => (
+                      <div key={source.sourceRowNo || 'whole-set'} style={{ border: '1px solid var(--border-color)', borderRadius: 6, padding: '10px 12px', background: 'var(--surface-card, #fff)' }}>
+                        <div style={{ fontWeight: 600 }}>{source.label}</div>
+                        <div style={{ fontSize: '.82rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                          Used: {formatNum(source.capacity, 3)} m · Previous beams: {formatNum(source.previouslyUsed, 3)} m
+                        </div>
+                        <div style={{ fontWeight: 700, color: 'var(--primary-blue-dark)', marginTop: 4 }}>
+                          Remaining after this entry: {formatNum(source.remaining, 3)} m
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {activeSizingSet?.setType === 'MULTIPLE_TYPE' && (
+                    <div style={{ marginTop: 14, border: '1px solid var(--border-color)', borderRadius: 8, padding: 12, background: 'var(--surface-card, #fff)' }}>
+                      <div style={{ fontWeight: 700, marginBottom: 8 }}>Multiple Yarn Count Mix · Applied to every beam</div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+                        {multipleBeamCountMix.map(item => (
+                          <div key={item.countId} style={{ padding: '8px 10px', borderRadius: 6, background: 'var(--surface-muted)', fontSize: '.85rem' }}>
+                            <strong>{item.countName}{item.tickitName ? ` / ${item.tickitName}` : ''}</strong>
+                            <div>Pattern ratio: {item.ratio}</div>
+                            <div>Allocated meters: {formatNum(item.allocatedMeters, 3)} m</div>
+                            <div>Allocated ends: {formatNum(item.allocatedEnds, 2)}</div>
+                            <div>Sizing Count: {item.sizingCount == null ? 'Pending Yarn Return' : formatNum(item.sizingCount, 2)}</div>
+                          </div>
+                        ))}
+                        {!multipleBeamCountMix.length && <div>Count pattern is missing from this Sizing Set.</div>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="section-card-header" style={{ background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div className="section-card-title">
                   <Layers size={18} color="var(--primary-blue-dark)" />
@@ -1420,7 +1679,7 @@ export const BeamInwardView = () => {
                       Sized Beams List ({beamRows.length} {beamRows.length === 1 ? 'Beam' : 'Beams'})
                     </h3>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      Log individual physical warp beams with flange IDs, cuts, meters, and gross/tare weights
+                      Log individual physical warp beams with flange IDs, cuts, and meters
                     </span>
                   </div>
                 </div>
@@ -1443,13 +1702,12 @@ export const BeamInwardView = () => {
                       <thead>
                         <tr>
                           <th style={{ width: 45, textAlign: 'center' }}>Sr.</th>
+                          {activeSizingSet?.setType === 'SPLIT_SET' && <th style={{ minWidth: 220 }}>Tara / Part Source *</th>}
+                          {activeSizingSet?.setType === 'MULTIPLE_TYPE' && <th style={{ minWidth: 260 }}>Yarn Count Mix / Sizing Count</th>}
                           <th style={{ width: 90 }}>Beam No. *</th>
                           <th style={{ width: 110 }}>Flange No.</th>
                           <th style={{ width: 110 }}>Meters *</th>
                           <th style={{ width: 95 }}>Cuts (Auto)</th>
-                          <th style={{ width: 110 }}>Gross Wt (kg)</th>
-                          <th style={{ width: 110 }}>Empty Beam Wt (kg)</th>
-                          <th style={{ width: 120 }}>Net Yarn Wt (kg)</th>
                           <th style={{ width: 140 }}>Status</th>
                           <th style={{ width: 170 }}>Stored At</th>
                           <th>Remark</th>
@@ -1463,6 +1721,39 @@ export const BeamInwardView = () => {
                             <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-muted)' }}>
                               {idx + 1}
                             </td>
+
+                            {activeSizingSet?.setType === 'SPLIT_SET' && (
+                              <td>
+                                <select
+                                  className="beam-table-input"
+                                  value={row.sourceRowNo}
+                                  onChange={e => handleBeamCellChange(row.id, 'sourceRowNo', e.target.value)}
+                                  required
+                                >
+                                  <option value="">-- Select Source --</option>
+                                  {sizingMeasureSources.map(source => (
+                                    <option key={source.sourceRowNo} value={source.sourceRowNo}>
+                                      {source.label} ({formatNum(source.remaining + beamRows
+                                        .filter(item => Number(item.sourceRowNo) === source.sourceRowNo)
+                                        .reduce((sum, item) => sum + (Number(item.meter) || 0), 0), 3)} m left)
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            )}
+
+                            {activeSizingSet?.setType === 'MULTIPLE_TYPE' && (
+                              <td>
+                                <div style={{ display: 'grid', gap: 5, minWidth: 240 }}>
+                                  {multipleBeamCountMix.map(item => (
+                                    <div key={item.countId} style={{ fontSize: '.78rem', lineHeight: 1.3 }}>
+                                      <strong>{item.countName}</strong> × {item.ratio} · {formatNum(item.allocatedEnds, 2)} ends · Sizing Count {item.sizingCount == null ? 'Pending' : formatNum(item.sizingCount, 2)}
+                                    </div>
+                                  ))}
+                                  {!multipleBeamCountMix.length && <span style={{ color: 'var(--color-danger)' }}>Missing count pattern</span>}
+                                </div>
+                              </td>
+                            )}
 
                             {/* Beam No */}
                             <td>
@@ -1516,46 +1807,6 @@ export const BeamInwardView = () => {
                                 onChange={e => handleBeamCellChange(row.id, 'cuts', e.target.value)}
                                 required
                               />
-                            </td>
-
-                            {/* Gross Weight */}
-                            <td>
-                              <input
-                                type="number"
-                                step="0.001"
-                                className="beam-table-input"
-                                placeholder="Gross (kg)"
-                                value={row.grossWeight}
-                                onChange={e => handleBeamCellChange(row.id, 'grossWeight', e.target.value)}
-                              />
-                            </td>
-
-                            {/* Tare Weight */}
-                            <td>
-                              <input
-                                type="number"
-                                step="0.001"
-                                className="beam-table-input"
-                                placeholder="Empty Beam Wt (kg)"
-                                value={row.tareWeight}
-                                onChange={e => handleBeamCellChange(row.id, 'tareWeight', e.target.value)}
-                              />
-                            </td>
-
-                            {/* Net Yarn Weight (Auto-calculated) */}
-                            <td>
-                              <div style={{
-                                padding: '6px 8px',
-                                background: '#f8fafc',
-                                border: '1px solid var(--border-color)',
-                                borderRadius: 4,
-                                fontWeight: 700,
-                                color: 'var(--primary-blue-dark)',
-                                textAlign: 'right',
-                                fontSize: '0.85rem'
-                              }}>
-                                {row.netWeight ? `${row.netWeight} kg` : '-'}
-                              </div>
                             </td>
 
                             {/* Status */}
@@ -1620,7 +1871,7 @@ export const BeamInwardView = () => {
                       {/* DYNAMIC SUMMARY FOOTER */}
                       <tfoot>
                         <tr style={{ background: '#f8fafc', borderTop: '2px solid var(--border-color)' }}>
-                          <td colSpan="3" style={{ fontWeight: 700, textAlign: 'right', padding: '10px 12px' }}>
+                          <td colSpan={activeSizingSet?.setType === 'SPLIT_SET' || activeSizingSet?.setType === 'MULTIPLE_TYPE' ? 4 : 3} style={{ fontWeight: 700, textAlign: 'right', padding: '10px 12px' }}>
                             Beam Summary ({beamRows.length} Beams):
                           </td>
                           <td style={{ fontWeight: 700, color: 'var(--text-main)' }}>
@@ -1628,15 +1879,6 @@ export const BeamInwardView = () => {
                           </td>
                           <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>
                             {formatNum(beamTotals.totalMeters, 2)} m
-                          </td>
-                          <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>
-                            {beamTotals.totalGross > 0 ? `${formatNum(beamTotals.totalGross, 2)} kg` : '-'}
-                          </td>
-                          <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>
-                            {beamTotals.totalTare > 0 ? `${formatNum(beamTotals.totalTare, 2)} kg` : '-'}
-                          </td>
-                          <td style={{ fontWeight: 700, color: '#059669', textAlign: 'right' }}>
-                            {beamTotals.totalNet > 0 ? `${formatNum(beamTotals.totalNet, 2)} kg` : '-'}
                           </td>
                           <td colSpan="4"></td>
                         </tr>
@@ -2003,7 +2245,7 @@ export const BeamInwardView = () => {
                       {formatNum(reconciliationSummary.netYarnConsumedKg, 3)} kg
                     </div>
                     <span style={{ fontSize: '0.75rem', color: '#a7f3d0' }}>
-                      Exact Yarn Bound on Beams
+                      Issued Gross Weight - Balance Returned
                     </span>
                   </div>
                 </div>
@@ -2052,7 +2294,7 @@ export const BeamInwardView = () => {
             <div className="section-card-title">
               <FileText size={18} color="var(--primary-blue-dark)" />
               <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>
-                Logged Sized Beam Inward Records ({filteredBeams.length})
+                Logged Sized Beam Inward Records ({groupedInwards.length} inwards, {filteredBeams.length} beams)
               </h3>
             </div>
             <div className="section-card-actions" style={{ display: 'flex', gap: 10 }}>
@@ -2100,83 +2342,125 @@ export const BeamInwardView = () => {
                   <th>Sizing Set</th>
                   <th>Sizer Unit</th>
                   <th>Client</th>
-                  <th>Beam No</th>
-                  <th>Flange No</th>
-                  <th>Cuts</th>
-                  <th>Meters</th>
-                  <th>Net Wt</th>
                   <th>Status</th>
-                  <th>Stored At</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th>Beam No(s)</th>
+                  <th>Total Beams</th>
+                  <th>Total Meters</th>
+                  <th>Total Net Wt</th>
+                  <th>Details</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="14" style={{ textAlign: 'center', padding: 32 }}>
+                    <td colSpan="12" style={{ textAlign: 'center', padding: 32 }}>
                       Loading beam inward records...
                     </td>
                   </tr>
-                ) : filteredBeams.length === 0 ? (
+                ) : groupedInwards.length === 0 ? (
                   <tr>
-                    <td colSpan="14" style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                    <td colSpan="12" style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
                       No sized beam inward records found matching your filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredBeams.map(beam => (
-                    <tr key={beam.beamId}>
-                      <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>
-                        {beam.inwardNo || `#${beam.beamId}`}
-                      </td>
-                      <td>{formatDate(beam.inwardDate)}</td>
-                      <td>
-                        <span className="badge badge-subtle">
-                          {beam.challanNo || '-'}
-                        </span>
-                      </td>
-                      <td style={{ fontWeight: 600 }}>{beam.sizingSet?.setNo || '-'}</td>
-                      <td>{beam.sizingUnit?.sizingName || '-'}</td>
-                      <td>{beam.party?.partyName || beam.order?.party?.partyName || '-'}</td>
-                      <td style={{ fontWeight: 600 }}>Beam {beam.beamNo || '-'}</td>
-                      <td>
-                        <span className="badge badge-info" style={{ fontWeight: 700 }}>
-                          #{beam.flangeNo || 'N/A'}
-                        </span>
-                      </td>
-                      <td>{beam.cuts ? `${beam.cuts} cuts` : '-'}</td>
-                      <td style={{ fontWeight: 600 }}>{formatNum(beam.meter, 2)} m</td>
-                      <td>{beam.netWeight ? `${formatNum(beam.netWeight, 2)} kg` : (beam.weightKg ? `${formatNum(beam.weightKg, 2)} kg` : '-')}</td>
-                      <td>{renderStatusBadge(beam.status)}</td>
-                      <td>{beam.storedAt || '-'}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-                          <button
-                            className="btn-icon"
-                            onClick={() => setViewBeamModal(beam)}
-                            title="View Details"
-                          >
-                            <Eye size={14} />
-                          </button>
-                          <button
-                            className="btn-icon"
-                            onClick={() => openEditModal(beam)}
-                            title="Edit Record"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          <button
-                            className="btn-icon"
-                            style={{ color: 'var(--color-danger)' }}
-                            onClick={() => handleDeleteBeam(beam)}
-                            title="Delete"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  groupedInwards.map(group => {
+                    const beamStatusNames = [...new Set(group.beams.map(beam => beam.status || 'In Stock'))];
+                    const isExpanded = Boolean(expandedInwards[group.key]);
+                    return (
+                      <React.Fragment key={group.key}>
+                        <tr>
+                          <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>
+                            {group.firstBeam.inwardNo || `#${group.firstBeam.beamId}`}
+                          </td>
+                          <td>{formatDate(group.firstBeam.inwardDate)}</td>
+                          <td><span className="badge badge-subtle">{group.firstBeam.challanNo || '-'}</span></td>
+                          <td style={{ fontWeight: 600 }}>{group.firstBeam.sizingSet?.setNo || '-'}</td>
+                          <td>{group.firstBeam.sizingUnit?.sizingName || '-'}</td>
+                          <td>{group.firstBeam.party?.partyName || group.firstBeam.order?.party?.partyName || '-'}</td>
+                          <td>{beamStatusNames.length === 1 ? renderStatusBadge(beamStatusNames[0]) : 'Multiple statuses'}</td>
+                          <td style={{ fontWeight: 600 }}>{group.beamNumbers.length ? group.beamNumbers.map(number => `Beam ${number}`).join(', ') : '-'}</td>
+                          <td>{group.beams.length}</td>
+                          <td style={{ fontWeight: 600 }}>{formatNum(group.totalMeters, 2)} m</td>
+                          <td>{formatNum(group.totalNetWeight, 2)} kg</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setExpandedInwards(previous => ({ ...previous, [group.key]: !isExpanded }))}
+                              aria-expanded={isExpanded}
+                            >
+                              {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                              {isExpanded ? 'Hide beams' : `View ${group.beams.length} beams`}
+                            </button>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr>
+                            <td colSpan="12" style={{ padding: 12, background: 'var(--bg-secondary, #f8fafc)' }}>
+                              <div className="table-responsive">
+                                <table className="data-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Source Row</th>
+                                      <th>Beam No</th>
+                                      <th>Flange No</th>
+                                      <th>Cuts</th>
+                                      <th>Meters</th>
+                                      <th>Net Wt</th>
+                                      <th>Status</th>
+                                      <th>Stored At</th>
+                                      <th style={{ textAlign: 'right' }}>Actions</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {group.beams.map(beam => (
+                                      <tr key={beam.beamId}>
+                                        <td>{beam.sourceRowNo ? `Pass ${beam.sourceRowNo}` : (beam.sizingSet?.setType === 'SPLIT_SET' ? 'Unassigned' : 'Whole Set')}</td>
+                                        <td style={{ fontWeight: 600 }}>Beam {beam.beamNo || '-'}</td>
+                                        <td><span className="badge badge-info" style={{ fontWeight: 700 }}>#{beam.flangeNo || 'N/A'}</span></td>
+                                        <td>{beam.cuts ? `${beam.cuts} cuts` : '-'}</td>
+                                        <td style={{ fontWeight: 600 }}>{formatNum(beam.meter, 2)} m</td>
+                                        <td>{beam.netWeight ? `${formatNum(beam.netWeight, 2)} kg` : (beam.weightKg ? `${formatNum(beam.weightKg, 2)} kg` : '-')}</td>
+                                        <td>{renderStatusBadge(beam.status)}</td>
+                                        <td>{beam.storedAt || '-'}</td>
+                                        <td style={{ textAlign: 'right' }}>
+                                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                                            <button
+                                              className="btn-icon"
+                                              onClick={() => setViewBeamModal(beam)}
+                                              title="View Details"
+                                            >
+                                              <Eye size={14} />
+                                            </button>
+                                            <button
+                                              className="btn-icon"
+                                              onClick={() => openEditModal(beam)}
+                                              title="Edit Record"
+                                            >
+                                              <Edit2 size={14} />
+                                            </button>
+                                            <button
+                                              className="btn-icon"
+                                              style={{ color: 'var(--color-danger)' }}
+                                              onClick={() => handleDeleteBeam(beam)}
+                                              title="Delete"
+                                            >
+                                              <Trash2 size={14} />
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -2295,7 +2579,20 @@ export const BeamInwardView = () => {
               <div><span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Client / Party:</span><div style={{ fontWeight: 600 }}>{viewBeamModal.party?.partyName || viewBeamModal.order?.party?.partyName || '-'}</div></div>
               <div><span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Shed Destination:</span><div style={{ fontWeight: 600 }}>{viewBeamModal.shed || '-'}</div></div>
               <div><span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Quality:</span><div style={{ fontWeight: 600 }}>{viewBeamModal.quality || '-'}</div></div>
-              <div><span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Count & Ticket:</span><div style={{ fontWeight: 600 }}>{viewBeamModal.count?.countName} {viewBeamModal.tickit?.tickitName}</div></div>
+              {readBeamCountMix(viewBeamModal).length ? (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Yarn Count Mix / Sizing Count:</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                    {readBeamCountMix(viewBeamModal).map(item => (
+                      <span key={item.countId} className="badge badge-info">
+                        {item.countName}{item.tickitName ? ` / ${item.tickitName}` : ''} · Ratio {item.ratio} · Ends {formatNum(item.allocatedEnds, 2)} · Count {item.sizingCount == null ? 'Pending' : formatNum(item.sizingCount, 2)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div><span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Count & Ticket:</span><div style={{ fontWeight: 600 }}>{viewBeamModal.count?.countName} {viewBeamModal.tickit?.tickitName}</div></div>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, padding: 12, background: 'var(--primary-blue-light)', borderRadius: 'var(--radius-md)' }}>

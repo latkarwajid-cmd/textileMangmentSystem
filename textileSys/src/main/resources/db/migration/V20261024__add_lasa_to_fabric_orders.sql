@@ -1,0 +1,2 @@
+ALTER TABLE fabric_orders
+    ADD COLUMN lasa VARCHAR(255) NULL;

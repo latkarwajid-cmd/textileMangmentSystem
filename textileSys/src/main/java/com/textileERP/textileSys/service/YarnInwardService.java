@@ -597,12 +597,7 @@ public class YarnInwardService {
                             .findById(
                                     dto.getTickitId()
                             )
-                            .orElseThrow(() ->
-                                    new RuntimeException(
-                                            "Tickit not found with id: "
-                                                    + dto.getTickitId()
-                                    )
-                            );
+                            .orElse(null);
 
             entity.setTickit(tickit);
 

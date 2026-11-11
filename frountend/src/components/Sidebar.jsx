@@ -18,6 +18,7 @@ import {
   ClipboardList,
   FileText,
   Truck,
+  ClipboardCheck,
   LogOut
 } from 'lucide-react';
 
@@ -30,6 +31,7 @@ export const Sidebar = ({ onLogout }) => {
     { id: 'tickits', label: 'Tickits Master', icon: Ticket, section: 'Masters' },
     { id: 'yarn-counts', label: 'Yarn Counts', icon: Layers, section: 'Masters' },
     { id: 'fabric-orders', label: 'Fabric Orders', icon: ShoppingBag, section: 'Transactions' },
+    { id: 'open-fabric-orders', label: 'Open Fabric Orders', icon: ShoppingBag, section: 'Transactions' },
     { id: 'yarn-inward', label: 'Yarn Inward', icon: ArrowDownLeft, section: 'Transactions' },
     { id: 'sizing-sets', label: 'Sizing Sets', icon: Layers3, section: 'Transactions' },
     { id: 'beam-inward', label: 'Beam Inward', icon: ArrowDownLeft, section: 'Transactions' },
@@ -37,16 +39,17 @@ export const Sidebar = ({ onLogout }) => {
     { id: 'rewinding-issue', label: 'Yarn Issue to Rewinding', icon: RefreshCcw, section: 'Transactions' },
     { id: 'rewinding-yarn', label: 'Yarn from Rewinding', icon: RotateCcw, section: 'Transactions' },
     { id: 'weft-dispatch', label: 'Yarn Issue to Weaving', icon: Send, section: 'Transactions' },
+    { id: 'yarn-from-weaving', label: 'Yarn from Weaving', icon: PackageCheck, section: 'Transactions' },
     { id: 'fabric-inward-from-weaver', label: 'Fabric Inward from Weaver', icon: PackageCheck, section: 'Transactions' },
-    { id: 'fabric-processing-issue', label: 'Fabric Processing', icon: Factory, section: 'Transactions' },
+    { id: 'fabric-processing-issue', label: 'Fabric Inward to Process', icon: Factory, section: 'Transactions' },
     { id: 'fabric-inward-from-process', label: 'Fabric Inward from Process', icon: ClipboardList, section: 'Transactions' },
     { id: 'fabric-dispatch', label: 'Fabric Dispatch to Customer', icon: Truck, section: 'Transactions' },
     { id: 'yarn-out-dyeing', label: 'Yarn Out Dyeing', icon: Droplets, section: 'Transactions' },
     { id: 'yarn-receive-dyeing', label: 'Yarn Receive from Dyeing', icon: PackageCheck, section: 'Transactions' },
-    { id: 'yarn-report', label: 'Yarn Report', icon: FileText, section: 'Report' },
     { id: 'yarn-inward-report', label: 'Yarn Inward Report', icon: FileText, section: 'Report' },
     { id: 'sizing-set-report', label: 'Sizing Set Report', icon: FileText, section: 'Report' },
     { id: 'pending-sizing-sets-report', label: 'Pending Sets at Sizing', icon: FileText, section: 'Report' },
+    { id: 'reconciliation-report', label: 'Reconciliation Report', icon: ClipboardCheck, section: 'Report' },
   ];
 
   const sections = ['Overview', 'Masters', 'Transactions', 'Report'];

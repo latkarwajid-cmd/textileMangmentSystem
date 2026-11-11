@@ -25,6 +25,10 @@ public class WeftDispatch {
  @Column(name="weaving_unit", length=200) private String weavingUnit;
  @Column(name="beam_serial_no", length=100) private String beamSerialNo;
  @Column(name="beam_allocated_meters", precision=14, scale=3) private BigDecimal beamAllocatedMeters;
+ @Column(name="pick", precision=14, scale=3) private BigDecimal pick;
+ @Column(name="reed_space", precision=14, scale=3) private BigDecimal reedSpace;
+ @Column(name="crimp", precision=14, scale=3) private BigDecimal crimp;
+ @Column(name="weft_requirements", columnDefinition="TEXT") private String weftRequirements;
  @Column(name="previous_set_no", length=100) private String previousSetNo;
  @Column(name="remarks", columnDefinition="TEXT") private String remarks;
  @Column(name="total_weight_kg", precision=14, scale=3) private BigDecimal totalWeightKg;

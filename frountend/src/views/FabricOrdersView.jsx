@@ -41,6 +41,11 @@ const getNextOrderNo = (orders) => {
   return `${latest.prefix}${String(latest.number + 1).padStart(latest.width, '0')}`;
 };
 
+const getNextOpenOrderNumber = (orders) => orders.reduce((highest, order) => {
+  const match = String(order.originalOpenOrderNo || order.orderNo || '').match(/^OP-(\d+)$/i);
+  return match ? Math.max(highest, Number(match[1])) : highest;
+}, 0) + 1;
+
 const formatIndianAmount = (amount) => Number(amount || 0).toLocaleString('en-IN', {
   notation: 'standard',
   maximumFractionDigits: 2,
@@ -48,7 +53,7 @@ const formatIndianAmount = (amount) => Number(amount || 0).toLocaleString('en-IN
 
 const FABRIC_BUYER_TYPES = new Set(['CUSTOMER', 'CLIENT', 'TRADER', 'BUYER', 'SUPPLIER']);
 
-export const FabricOrdersView = () => {
+export const FabricOrdersView = ({ openOrdersOnly = false }) => {
   const { parties, yarnCounts, tickits, addToast, refreshMasters } = useApp();
   const firmParties = parties.filter(party => party.status !== false && party.partyType?.trim().toUpperCase() === 'FIRM');
   const customerParties = parties
@@ -69,6 +74,7 @@ export const FabricOrdersView = () => {
     countId: '',
     tickitId: '',
     quality: '',
+    lasa: '',
     rate: '',
     orderedMeters: '',
     dispatchedMeters: '0',
@@ -80,6 +86,7 @@ export const FabricOrdersView = () => {
   const [orderToDelete, setOrderToDelete] = useState(null);
   const [deleteConfirmationStep, setDeleteConfirmationStep] = useState(1);
   const [deleteOrderNumber, setDeleteOrderNumber] = useState('');
+  const pageOrders = orders.filter(order => Boolean(order.openOrder) === openOrdersOnly);
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -100,13 +107,14 @@ export const FabricOrdersView = () => {
   const openCreateModal = () => {
     setEditingOrder(null);
     setFormData({
-      orderNo: getNextOrderNo(orders),
+      orderNo: openOrdersOnly ? `OP-${getNextOpenOrderNumber(orders)}` : getNextOrderNo(orders),
       orderDate: new Date().toISOString().split('T')[0],
       partyId: '',
       supplierId: '',
       countId: '',
       tickitId: '',
       quality: '',
+      lasa: '',
       rate: '',
       orderedMeters: '',
       dispatchedMeters: '0',
@@ -126,6 +134,7 @@ export const FabricOrdersView = () => {
       countId: order.count?.countId || '',
       tickitId: order.tickit?.tickitId || '',
       quality: order.quality || '',
+      lasa: order.lasa || '',
       rate: order.rate || '',
       orderedMeters: order.orderedMeters || '',
       dispatchedMeters: order.dispatchedMeters || '0',
@@ -141,25 +150,33 @@ export const FabricOrdersView = () => {
       const payload = {
         orderNo: formData.orderNo,
         orderDate: formData.orderDate,
-        partyId: Number(formData.partyId),
+        partyId: formData.partyId ? Number(formData.partyId) : null,
         supplierId: formData.supplierId ? Number(formData.supplierId) : null,
         countId: formData.countId ? Number(formData.countId) : null,
         tickitId: formData.tickitId ? Number(formData.tickitId) : null,
         quality: formData.quality,
+        lasa: formData.lasa,
         rate: formData.rate ? Number(formData.rate) : null,
         orderedMeters: formData.orderedMeters ? Number(formData.orderedMeters) : null,
         dispatchedMeters: formData.dispatchedMeters ? Number(formData.dispatchedMeters) : 0,
         status: formData.status,
         complete: formData.complete,
+        openOrder: openOrdersOnly && !formData.partyId,
       };
 
+      let savedOrder;
       if (editingOrder) {
-        await api.fabricOrders.update(editingOrder.orderId, payload);
-        addToast('Fabric order updated successfully', 'success');
+        savedOrder = await api.fabricOrders.update(editingOrder.orderId, payload);
       } else {
-        await api.fabricOrders.create(payload);
-        addToast('Fabric order created successfully', 'success');
+        savedOrder = await api.fabricOrders.create(payload);
       }
+      const missingSelectedTickit = payload.tickitId && !savedOrder?.tickit;
+      addToast(
+        missingSelectedTickit
+          ? `Fabric order ${editingOrder ? 'updated' : 'created'}; the selected Tickit no longer exists, so it was left unlinked.`
+          : `Fabric order ${editingOrder ? 'updated' : 'created'} successfully`,
+        missingSelectedTickit ? 'warning' : 'success'
+      );
       setIsModalOpen(false);
       fetchOrders();
       refreshMasters();
@@ -185,19 +202,22 @@ export const FabricOrdersView = () => {
     }
   };
 
-  const totalOrdered = orders.reduce((sum, o) => sum + (Number(o.orderedMeters) || 0), 0);
-  const totalDispatched = orders.reduce((sum, o) => sum + (Number(o.dispatchedMeters) || 0), 0);
-  const totalValue = orders.reduce((sum, o) => sum + ((Number(o.orderedMeters) || 0) * (Number(o.rate) || 0)), 0);
+  const totalOrdered = pageOrders.reduce((sum, o) => sum + (Number(o.orderedMeters) || 0), 0);
+  const totalDispatched = pageOrders.reduce((sum, o) => sum + (Number(o.dispatchedMeters) || 0), 0);
+  const totalValue = pageOrders.reduce((sum, o) => sum + ((Number(o.orderedMeters) || 0) * (Number(o.rate) || 0)), 0);
 
   const filteredOrders = orders.filter(o => {
     const matchesSearch = 
-      o.orderNo?.toLowerCase().includes(search.toLowerCase()) ||
+      (Boolean(o.openOrder) === openOrdersOnly) && (o.orderNo?.toLowerCase().includes(search.toLowerCase()) ||
+      o.originalOpenOrderNo?.toLowerCase().includes(search.toLowerCase()) ||
       o.party?.partyName?.toLowerCase().includes(search.toLowerCase()) ||
       o.supplier?.partyName?.toLowerCase().includes(search.toLowerCase()) ||
-      o.quality?.toLowerCase().includes(search.toLowerCase());
+      o.quality?.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === 'ALL' || o.status?.toUpperCase() === statusFilter;
     return matchesSearch && matchesStatus;
   });
+
+  const displayedOrders = filteredOrders.filter(order => Boolean(order.openOrder) === openOrdersOnly);
 
   return (
     <div className="content-area">
@@ -248,8 +268,8 @@ export const FabricOrdersView = () => {
         <div className="section-card-header">
           <div className="section-card-title">
             <ShoppingBag size={20} color="var(--primary-blue)" />
-            <h3>Fabric Orders Directory</h3>
-            <span className="badge badge-info">{filteredOrders.length} Records</span>
+            <h3>{openOrdersOnly ? 'Open Fabric Orders' : 'Fabric Orders Directory'}</h3>
+            <span className="badge badge-info">{displayedOrders.length} Records</span>
           </div>
 
           <div className="section-card-actions">
@@ -282,7 +302,7 @@ export const FabricOrdersView = () => {
         <div style={{ margin: '16px 0', display: 'flex', justifyContent: 'flex-start' }}>
           <button className="btn btn-primary" onClick={openCreateModal}>
             <Plus size={18} />
-            <span>New Fabric Order</span>
+            <span>{openOrdersOnly ? 'New Open Fabric Order' : 'New Fabric Order'}</span>
           </button>
         </div>
 
@@ -312,14 +332,14 @@ export const FabricOrdersView = () => {
                     <div className="spinner" style={{ margin: '0 auto' }}></div>
                   </td>
                 </tr>
-              ) : filteredOrders.length === 0 ? (
+              ) : displayedOrders.length === 0 ? (
                 <tr>
                   <td colSpan="13" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
                     No fabric orders found. Click 'New Fabric Order' to create one.
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((order) => {
+                displayedOrders.map((order) => {
                   const ordered = Number(order.orderedMeters) || 0;
                   const dispatched = Number(order.dispatchedMeters) || 0;
                   const balance = Math.max(0, ordered - dispatched);
@@ -328,7 +348,8 @@ export const FabricOrdersView = () => {
                   return (
                     <tr key={order.orderId}>
                       <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>
-                        {order.orderNo}
+                        {order.orderNo}{order.openOrder ? <span className="badge badge-info" style={{ marginLeft: 6 }}>Open</span> : null}
+                        {order.originalOpenOrderNo ? <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Open ID: {order.originalOpenOrderNo}</div> : null}
                       </td>
                       <td>{formatDate(order.orderDate)}</td>
                       <td style={{ fontWeight: 600 }}>
@@ -395,20 +416,22 @@ export const FabricOrdersView = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingOrder ? `Edit Fabric Order #${editingOrder.orderNo}` : 'Create New Fabric Order'}
+        title={editingOrder ? `${openOrdersOnly ? 'Open ' : ''}Fabric Order #${editingOrder.orderNo}` : (openOrdersOnly ? 'Create New Open Fabric Order' : 'Create New Fabric Order')}
         size="lg"
       >
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
             <div className="form-group">
-              <label>Order Number</label>
+              <label>{openOrdersOnly && editingOrder?.openOrder && formData.partyId ? 'Customer Order Number *' : 'Order Number'}</label>
               <input
                 type="text"
                 className="form-control"
                 value={formData.orderNo}
                 onChange={(e) => setFormData({ ...formData, orderNo: e.target.value })}
+                readOnly={openOrdersOnly && !editingOrder}
                 placeholder="e.g. FO-2026-001"
               />
+              {openOrdersOnly && editingOrder?.openOrder && <small style={{ color: 'var(--text-muted)' }}>To assign this open order, select a customer and replace {editingOrder.orderNo} with their order number.</small>}
             </div>
 
                         <div className="form-group">
@@ -428,12 +451,12 @@ export const FabricOrdersView = () => {
 
 
             <div className="form-group col-span-2">
-              <label>Customer / Supplier Party *</label>
+              <label>Customer / Supplier Party {openOrdersOnly ? '(select when assigned to a customer)' : '*'}</label>
               <select
                 className="form-control"
                 value={formData.partyId}
                 onChange={(e) => setFormData({ ...formData, partyId: e.target.value })}
-                required
+                required={!openOrdersOnly || Boolean(formData.partyId)}
               >
                 <option value="">-- Select Customer / Supplier Party --</option>
                 {customerParties.map(p => (
@@ -476,6 +499,17 @@ export const FabricOrdersView = () => {
                 value={formData.quality}
                 onChange={(e) => setFormData({ ...formData, quality: e.target.value })}
                 placeholder="e.g. 60x60/92x88 Cambric 58 inch"
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Lasa</label>
+              <input
+                type="text"
+                className="form-control"
+                value={formData.lasa}
+                onChange={(e) => setFormData({ ...formData, lasa: e.target.value })}
+                placeholder="e.g. 160"
               />
             </div>
 
@@ -579,7 +613,7 @@ export const FabricOrdersView = () => {
               Cancel
             </button>
             <button type="submit" className="btn btn-primary">
-              {editingOrder ? 'Update Order' : 'Create Fabric Order'}
+              {editingOrder ? (openOrdersOnly && !editingOrder.openOrder ? 'Update Assigned Order' : 'Update Order') : (openOrdersOnly ? 'Create Open Fabric Order' : 'Create Fabric Order')}
             </button>
           </div>
         </form>

@@ -35,6 +35,12 @@ public class BeamInward {
     @JoinColumn(name = "sizing_set_id")
     private SizingSet sizingSet;
 
+    @Column(name = "source_row_no")
+    private Integer sourceRowNo;
+
+    @Column(name = "count_mix_details", columnDefinition = "TEXT")
+    private String countMixDetails;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "order_id")
     private FabricOrder order;

@@ -5,10 +5,7 @@ import { api } from '../services/api';
 import { Modal } from '../components/Modal';
 
 const hasRemainingFabric = record =>
-  Number(record.taga) > 0
-  || Number(record.meter) > 0
-  || Number(record.weight) > 0
-  || (record.tagaRows || []).some(row => !row.issuedForProcessing);
+  (record.tagaRows || []).some(row => !row.issuedForProcessing);
 
 export const FabricProcessingIssueView = () => {
   const { addToast } = useApp();
@@ -60,7 +57,7 @@ export const FabricProcessingIssueView = () => {
       && hasRemainingFabric(record)
   );
   const selectableInwards = records
-    .filter(record => !record.archived)
+    .filter(record => !record.archived && hasRemainingFabric(record))
     .sort((first, second) =>
       Number(second.fabricInwardId || 0) - Number(first.fabricInwardId || 0)
     );
@@ -276,13 +273,13 @@ export const FabricProcessingIssueView = () => {
                   </thead>
                   <tbody>
                     {selectableInwards.length ? selectableInwards.map(record => {
-                      const available = hasRemainingFabric(record);
+                      const remainingTagaRows = (record.tagaRows || []).filter(row => !row.issuedForProcessing);
                       const isSelected = String(record.fabricInwardId) === String(sourceInwardId);
                       return (
                         <tr key={record.fabricInwardId} style={isSelected ? { background: 'var(--primary-blue-light)' } : undefined}>
                           <td>
-                            <button type="button" className={isSelected ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => selectInward(record)} disabled={!available}>
-                              {isSelected ? 'Selected' : available ? 'Select' : 'Empty'}
+                            <button type="button" className={isSelected ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => selectInward(record)}>
+                              {isSelected ? 'Selected' : 'Select'}
                             </button>
                           </td>
                           <td>{record.inwardDate || '-'}</td>
@@ -291,13 +288,13 @@ export const FabricProcessingIssueView = () => {
                           <td>{record.challanNo || '-'}</td>
                           <td>{record.weaverName || '-'}</td>
                           <td>{record.quality || record.sizingSet?.quality || '-'}</td>
-                          <td>{(record.tagaRows || []).filter(row => !row.issuedForProcessing).length || Number(record.taga || 0)}</td>
-                          <td>{Number(record.meter || 0).toFixed(3)}</td>
+                          <td>{remainingTagaRows.length}</td>
+                          <td>{remainingTagaRows.reduce((total, row) => total + Number(row.meter || 0), 0).toFixed(3)}</td>
                         </tr>
                       );
                     }) : (
                       <tr><td colSpan="9" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
-                        {loading ? 'Loading Fabric Inward records...' : 'No Fabric Inward records found.'}
+                        {loading ? 'Loading Fabric Inward records...' : 'No Fabric Inward records with available Taga.'}
                       </td></tr>
                     )}
                   </tbody>
