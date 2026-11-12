@@ -142,6 +142,9 @@ public class FabricInwardFromWeaverService {
         if (request.getMeter() == null || request.getMeter().signum() <= 0) {
             throw new IllegalArgumentException("Received meter must be greater than zero");
         }
+        if (request.getFold() != null && request.getFold().signum() < 0) {
+            throw new IllegalArgumentException("Fold must be zero or greater");
+        }
 
         record.setSizingSet(sizingSet);
         record.setWeftDispatchId(null);
@@ -156,6 +159,7 @@ public class FabricInwardFromWeaverService {
         record.setTaga(request.getTaga() == null ? null : request.getTaga().trim());
         record.setMeter(request.getMeter());
         record.setWeight(request.getWeight());
+        record.setFold(request.getFold());
         BigDecimal weightGramPerMeter = request.getWeight() == null
                 ? null
                 : request.getWeight().multiply(BigDecimal.valueOf(1000))

@@ -1,0 +1,358 @@
+.inward-bills-view {
+  display: grid;
+  gap: 16px;
+}
+
+.bill-firm-form,
+.bill-header-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 16px;
+  padding: 16px;
+}
+
+.bill-firm-form .form-group,
+.bill-header-grid .form-group,
+.bill-custom-line .form-group {
+  display: grid;
+  gap: 6px;
+}
+
+.bill-firm-form label > span,
+.bill-header-grid label > span,
+.bill-custom-line label > span {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.bill-firm-bank {
+  grid-column: span 2;
+}
+
+.bill-firm-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: end;
+}
+
+.bill-firm-actions small {
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.bill-selection-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.bill-selection-heading small {
+  color: var(--text-muted);
+}
+
+.bill-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 360px);
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  background: var(--bg-input);
+}
+
+.bill-search input {
+  width: 100%;
+  min-height: 38px;
+  border: 0;
+  outline: 0;
+  color: var(--text-main);
+  background: transparent;
+  font: inherit;
+}
+
+.bill-source-table,
+.bill-items-table {
+  min-width: 860px;
+}
+
+.bill-source-table td,
+.bill-items-table td {
+  vertical-align: middle;
+}
+
+.bill-items-table .form-control {
+  min-width: 75px;
+}
+
+.bill-empty {
+  padding: 24px !important;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.bill-error {
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-md);
+}
+
+.bill-custom-line {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(120px, 1fr) minmax(120px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+}
+
+.bill-totals {
+  display: grid;
+  width: min(100%, 390px);
+  gap: 8px;
+  margin: 0 16px 16px auto;
+}
+
+.bill-totals > div,
+.bill-print-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.bill-totals > small {
+  color: var(--color-danger);
+}
+
+.bill-grand-total {
+  padding-top: 9px;
+  border-top: 2px solid var(--text-main);
+  font-size: 1.05rem;
+}
+
+.bill-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 16px 16px;
+}
+
+.bill-preview-actions > div {
+  display: flex;
+  gap: 8px;
+}
+
+.bill-remove {
+  color: var(--color-danger);
+  font-size: 1.35rem;
+}
+
+.bill-print-area {
+  width: min(100%, 1000px);
+  margin: 18px auto;
+  padding: 32px;
+  border: 1px solid #cbd5e1;
+  color: #172033;
+  background: #fff;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+}
+
+.bill-print-title {
+  margin-bottom: 8px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.bill-print-header {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  border: 1px solid #64748b;
+}
+
+.bill-print-header > div,
+.bill-party-grid > div {
+  padding: 14px;
+}
+
+.bill-print-header h1 {
+  margin-bottom: 6px;
+  font-size: 22px;
+}
+
+.bill-print-header p,
+.bill-party-grid p,
+.bill-bank-details p {
+  margin-top: 4px;
+  white-space: pre-line;
+}
+
+.bill-invoice-number {
+  display: grid;
+  align-content: center;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  border-left: 1px solid #64748b;
+}
+
+.bill-invoice-number span {
+  margin-bottom: 5px;
+}
+
+.bill-party-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 12px;
+  border: 1px solid #64748b;
+}
+
+.bill-party-grid > div + div {
+  border-left: 1px solid #64748b;
+}
+
+.bill-party-grid h3 {
+  margin-top: 7px;
+  font-size: 16px;
+}
+
+.bill-print-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+}
+
+.bill-print-table th,
+.bill-print-table td {
+  padding: 8px 7px;
+  border: 1px solid #64748b;
+  text-align: left;
+  vertical-align: top;
+}
+
+.bill-print-table th {
+  background: #f1f5f9;
+}
+
+.bill-print-bottom {
+  display: grid;
+  grid-template-columns: 1fr minmax(230px, 0.7fr);
+  margin-top: 12px;
+  border: 1px solid #64748b;
+}
+
+.bill-bank-details {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 190px;
+  padding: 12px;
+}
+
+.bill-signature {
+  align-self: flex-end;
+  min-width: 180px;
+  padding-top: 35px;
+  text-align: center;
+}
+
+.bill-print-totals {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  border-left: 1px solid #64748b;
+}
+
+.bill-print-grand {
+  padding-top: 8px;
+  border-top: 2px solid #172033;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bill-print-footer {
+  padding-top: 10px;
+  text-align: center;
+  color: #475569;
+}
+
+@media (max-width: 700px) {
+  .bill-firm-bank {
+    grid-column: auto;
+  }
+
+  .bill-selection-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .bill-search {
+    width: 100%;
+  }
+
+  .bill-custom-line {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .bill-preview-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bill-print-area {
+    padding: 14px;
+  }
+
+  .bill-print-header,
+  .bill-party-grid,
+  .bill-print-bottom {
+    grid-template-columns: 1fr;
+  }
+
+  .bill-invoice-number,
+  .bill-party-grid > div + div,
+  .bill-print-totals {
+    border-top: 1px solid #64748b;
+    border-left: 0;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .bill-print-area,
+  .bill-print-area * {
+    visibility: visible !important;
+  }
+
+  .bill-print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 10pt;
+  }
+
+  .bill-print-table tr,
+  .bill-party-grid,
+  .bill-print-bottom {
+    break-inside: avoid;
+  }
+}

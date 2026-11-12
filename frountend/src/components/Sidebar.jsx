@@ -19,6 +19,7 @@ import {
   FileText,
   Truck,
   ClipboardCheck,
+  ReceiptText,
   LogOut
 } from 'lucide-react';
 
@@ -46,13 +47,14 @@ export const Sidebar = ({ onLogout }) => {
     { id: 'fabric-dispatch', label: 'Fabric Dispatch to Customer', icon: Truck, section: 'Transactions' },
     { id: 'yarn-out-dyeing', label: 'Yarn Out Dyeing', icon: Droplets, section: 'Transactions' },
     { id: 'yarn-receive-dyeing', label: 'Yarn Receive from Dyeing', icon: PackageCheck, section: 'Transactions' },
+    { id: 'bills', label: 'Inward Bills', icon: ReceiptText, section: 'Bills' },
     { id: 'yarn-inward-report', label: 'Yarn Inward Report', icon: FileText, section: 'Report' },
     { id: 'sizing-set-report', label: 'Sizing Set Report', icon: FileText, section: 'Report' },
     { id: 'pending-sizing-sets-report', label: 'Pending Sets at Sizing', icon: FileText, section: 'Report' },
     { id: 'reconciliation-report', label: 'Reconciliation Report', icon: ClipboardCheck, section: 'Report' },
   ];
 
-  const sections = ['Overview', 'Masters', 'Transactions', 'Report'];
+  const sections = ['Overview', 'Masters', 'Transactions', 'Bills', 'Report'];
 
   return (
     <aside className="sidebar">

@@ -1,0 +1,20 @@
+CREATE TABLE weaving_yarn_return (
+    weaving_yarn_return_id BIGINT NOT NULL AUTO_INCREMENT,
+    source_dispatch_id BIGINT NOT NULL,
+    source_dispatch_line_id BIGINT NOT NULL,
+    set_no VARCHAR(100) NOT NULL,
+    internal_gatepass_no VARCHAR(100) NOT NULL,
+    count_name VARCHAR(100) NOT NULL,
+    ticket_name VARCHAR(100),
+    serial_label VARCHAR(100),
+    return_date DATE NOT NULL,
+    returned_bags DECIMAL(12, 3) NOT NULL,
+    returned_cones DECIMAL(12, 3) NOT NULL DEFAULT 0,
+    returned_weight_kg DECIMAL(12, 3) NOT NULL,
+    available_bags DECIMAL(12, 3) NOT NULL,
+    available_cones DECIMAL(12, 3) NOT NULL DEFAULT 0,
+    available_weight_kg DECIMAL(12, 3) NOT NULL,
+    PRIMARY KEY (weaving_yarn_return_id),
+    INDEX idx_weaving_yarn_return_source_line (source_dispatch_line_id),
+    INDEX idx_weaving_yarn_return_set_gatepass (set_no, internal_gatepass_no)
+);

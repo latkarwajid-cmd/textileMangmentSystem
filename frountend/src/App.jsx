@@ -28,6 +28,7 @@ import { SizingSetReportView } from './views/SizingSetReportView';
 import { PendingSizingSetsReportView } from './views/PendingSizingSetsReportView';
 import { ReconciliationReportView } from './views/ReconciliationReportView';
 import { FabricDispatchView } from './views/FabricDispatchView';
+import { InwardBillsView } from './views/InwardBillsView';
 import { LoginView } from './views/LoginView';
 import { api } from './services/api';
 
@@ -71,6 +72,7 @@ const MainContent = ({ onLogout }) => {
     ['pending-sizing-sets-report', <PendingSizingSetsReportView />],
     ['reconciliation-report', <ReconciliationReportView />],
     ['fabric-dispatch', <FabricDispatchView />],
+    ['bills', <InwardBillsView />],
   ];
   const activeView = views.find(([tab]) => tab === currentTab)?.[1] || null;
 

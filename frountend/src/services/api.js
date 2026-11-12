@@ -227,6 +227,11 @@ export const api = {
     delete: id => request(`/api/fabric-inward-from-weavers/${id}`, { method: 'DELETE' }),
   },
 
+  yarnWeavingReturns: {
+    getAll: () => request('/api/yarn-weaving-returns'),
+    create: data => request('/api/yarn-weaving-returns', { method: 'POST', body: JSON.stringify(data) }),
+  },
+
   fabricProcessingIssues: {
     getAll: () => request('/api/fabric-processing-issues'),
     create: data => request('/api/fabric-processing-issues', { method: 'POST', body: JSON.stringify(data) }),
@@ -247,7 +252,13 @@ export const api = {
     create: data => request('/api/fabric-dispatches', { method: 'POST', body: JSON.stringify(data) }),
   },
 
+  inwardBills: {
+    getAll: () => request('/api/inward-bills'),
+    create: data => request('/api/inward-bills', { method: 'POST', body: JSON.stringify(data) }),
+  },
+
   rewindingYarnReceive: {
+    getAll: () => request('/api/rewinding-yarn-receive'),
     getIssue: (getpassNo) => request(`/api/rewinding-yarn-receive/issue/${encodeURIComponent(getpassNo)}`),
     getByGetpass: (getpassNo) => request(`/api/rewinding-yarn-receive/${encodeURIComponent(getpassNo)}`),
     getInventoryLinks: () => request('/api/rewinding-yarn-receive/inventory-links', { cache: 'no-store' }),

@@ -20,6 +20,11 @@ public class RewindingYarnReceiveController {
         this.service = service;
     }
 
+    @GetMapping
+    public List<RewindingYarnReceive> getAll() {
+        return service.getAll();
+    }
+
     @GetMapping("/issue/{getpassNo}")
     public ResponseEntity<RewindingIssue> getIssue(@PathVariable String getpassNo) {
         return ResponseEntity.ok(service.getIssue(getpassNo));
