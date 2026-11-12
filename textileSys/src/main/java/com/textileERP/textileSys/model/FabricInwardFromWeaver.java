@@ -70,6 +70,9 @@ public class FabricInwardFromWeaver {
     @Column(name = "weight_gram_per_meter", precision = 14, scale = 3)
     private BigDecimal weightGramPerMeter;
 
+    @Column(name = "fold", precision = 14, scale = 3)
+    private BigDecimal fold;
+
     @Column(name = "pick", precision = 14, scale = 3)
     private BigDecimal pick;
 

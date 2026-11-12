@@ -51,6 +51,13 @@ public class RewindingYarnReceiveService {
                 .orElseThrow(() -> new RuntimeException("No yarn receipt found for getpass: " + getpassNo));
     }
 
+    public List<RewindingYarnReceive> getAll() {
+        return receiveRepository.findAll().stream()
+                .filter(receive -> receive.getRewindingIssue() != null
+                        && !Boolean.TRUE.equals(receive.getRewindingIssue().getArchived()))
+                .toList();
+    }
+
     public List<YarnInventoryLinkDto> getInventoryLinks() {
         return receiveRepository.findAll().stream()
                 .filter(receive -> receive.getRewindingIssue() != null)

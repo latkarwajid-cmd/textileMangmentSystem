@@ -83,11 +83,13 @@ class FabricInwardFromWeaverServiceTest {
         FabricInwardFromWeaverDto request = request(10L, "KALAWANT", "26");
         request.setBeamInwardId(100L);
         request.setPick(new BigDecimal("36"));
+        request.setFold(new BigDecimal("2.5"));
         FabricInwardFromWeaver saved = service(inwardRepository, sizingSetRepository, beamRepository).create(request);
 
         assertEquals(new BigDecimal("26"), saved.getMeter());
         assertEquals(100L, saved.getBeamInwardId());
         assertEquals(new BigDecimal("36"), saved.getPick());
+        assertEquals(new BigDecimal("2.5"), saved.getFold());
     }
 
     @Test

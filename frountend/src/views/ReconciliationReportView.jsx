@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ClipboardCheck, Eye, Plus, Save } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Eye, Plus, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
@@ -33,11 +33,7 @@ const getRecordScope = record => ({
   sizingSetId: String(record?.sizingSet?.sizingSetId || record?.sizingSetId || ''),
   quality: normalize(record?.quality || record?.sizingSet?.quality),
 });
-const matchesScope = (record, scope) => {
-  const recordScope = getRecordScope(record);
-  return recordScope.sizingSetId === scope.sizingSetId
-    && recordScope.quality === scope.quality;
-};
+const matchesQuality = (record, quality) => getRecordScope(record).quality === quality;
 const readReports = () => {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
@@ -85,7 +81,6 @@ const getConsumedYarnRows = (fabricRecord, dispatch, yarnCounts) => {
       key: `${fabricRecord.fabricInwardId}-unknown`,
       fabricId: String(fabricRecord.fabricInwardId),
       quality: fabricRecord.quality || '-',
-      pick: fabricRecord.pick,
       taga: fabricRecord.taga,
       meter: fabricRecord.meter,
       yarnName: 'Unknown',
@@ -112,21 +107,11 @@ const getConsumedYarnRows = (fabricRecord, dispatch, yarnCounts) => {
     let consumed = null;
     if (Number.isFinite(meter) && meter >= 0 && beamMeters > 0 && Number(requirement.requiredWeft) >= 0) {
       consumed = Number(requirement.requiredWeft) * meter / beamMeters;
-    } else {
-      const countNumber = Number(count?.countNumber);
-      const pick = Number(dispatch.pick || fabricRecord.pick);
-      const reedSpace = Number(dispatch.reedSpace);
-      const crimp = Number(dispatch.crimp || 0);
-      if (countNumber > 0 && pick > 0 && reedSpace > 0 && meter >= 0 && crimp >= 0 && crimp <= 100) {
-        consumed = ((reedSpace * pick) / (1693.33 * countNumber) * 1.05)
-          * meter * (1 - crimp / 100);
-      }
     }
     return {
       key: `${fabricRecord.fabricInwardId}-${index}`,
       fabricId: String(fabricRecord.fabricInwardId),
       quality: fabricRecord.quality || '-',
-      pick: fabricRecord.pick ?? dispatch.pick,
       taga: fabricRecord.taga,
       meter: fabricRecord.meter,
       yarnName: requirement.count || 'Unknown',
@@ -138,7 +123,6 @@ const getConsumedYarnRows = (fabricRecord, dispatch, yarnCounts) => {
     key: `${fabricRecord.fabricInwardId}-unknown`,
     fabricId: String(fabricRecord.fabricInwardId),
     quality: fabricRecord.quality || '-',
-    pick: fabricRecord.pick ?? dispatch.pick,
     taga: fabricRecord.taga,
     meter: fabricRecord.meter,
     yarnName: 'Unknown',
@@ -153,6 +137,7 @@ const emptyDraft = () => ({
   selectedBeamIds: [],
   selectedYarnRows: [],
   selectedFabricIds: [],
+  calculatedCountOverrides: {},
 });
 
 export const ReconciliationReportView = () => {
@@ -163,10 +148,21 @@ export const ReconciliationReportView = () => {
   const [beams, setBeams] = useState([]);
   const [dispatches, setDispatches] = useState([]);
   const [fabricRecords, setFabricRecords] = useState([]);
+  const [weavingReturns, setWeavingReturns] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [creating, setCreating] = useState(false);
   const [selectionModal, setSelectionModal] = useState('');
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [savingReturn, setSavingReturn] = useState(false);
+  const [returnForm, setReturnForm] = useState(() => ({
+    weaverName: '',
+    beamInwardId: '',
+    returnDate: new Date().toISOString().slice(0, 10),
+    yarnCount: '',
+    weightKg: '',
+    remark: '',
+  }));
 
   useEffect(() => {
     if (currentTab !== 'reconciliation-report') return undefined;
@@ -177,11 +173,13 @@ export const ReconciliationReportView = () => {
       api.beamInward.getAll(),
       api.weftDispatches.getAll(),
       api.fabricInwardFromWeavers.getAll(),
-    ]).then(([beamRows, dispatchRows, fabricRows]) => {
+      api.yarnWeavingReturns.getAll(),
+    ]).then(([beamRows, dispatchRows, fabricRows, returnRows]) => {
       if (!active) return;
       setBeams(Array.isArray(beamRows) ? beamRows.filter(row => !row.archived && String(row.status || '').toUpperCase() !== 'DELETED') : []);
       setDispatches(Array.isArray(dispatchRows) ? dispatchRows : []);
       setFabricRecords(Array.isArray(fabricRows) ? fabricRows.filter(row => !row.archived) : []);
+      setWeavingReturns(Array.isArray(returnRows) ? returnRows : []);
     }).catch(error => {
       if (!active) return;
       setLoadError(error.message || 'Could not load reconciliation source records');
@@ -196,6 +194,9 @@ export const ReconciliationReportView = () => {
     .filter(party => party.status !== false && normalize(party.partyType) === 'weaver')
     .sort((a, b) => String(a.partyName || '').localeCompare(String(b.partyName || ''))), [parties]);
   const selectedWeaver = weavers.find(party => normalize(party.partyName) === normalize(draft.weaverName));
+  const returnBeams = useMemo(() => beams.filter(beam =>
+    normalize(beamWeaverName(beam.storedAt)) === normalize(returnForm.weaverName)
+  ), [beams, returnForm.weaverName]);
   const selectedBeamIds = draft.selectedBeamIds || EMPTY_SELECTION;
   const selectedYarnRows = draft.selectedYarnRows || EMPTY_SELECTION;
   const selectedFabricIds = draft.selectedFabricIds || EMPTY_SELECTION;
@@ -242,16 +243,18 @@ export const ReconciliationReportView = () => {
     });
     return [...scopes.values()];
   }, [selectedBeamRows]);
+  const selectedBeamQuality = selectedBeamScopes[0]?.quality ?? null;
   const selectedScopeDispatches = useMemo(() => weaverDispatches.filter(dispatch =>
-    selectedBeamScopes.some(scope => matchesScope(dispatch, scope))
-  ), [weaverDispatches, selectedBeamScopes]);
+    selectedBeamQuality !== null && matchesQuality(dispatch, selectedBeamQuality)
+  ), [weaverDispatches, selectedBeamQuality]);
 
   const yarnRows = useMemo(() => selectedScopeDispatches.flatMap(dispatch =>
     (dispatch.lines || []).map((line, index) => {
       const count = yarnCounts.find(item => normalize(item.countName) === normalize(line.countName));
       const set = dispatch.sizingSet;
       const beamCounts = weaverBeams
-        .filter(beam => String(beam.sizingSet?.sizingSetId || '') === String(set?.sizingSetId || ''))
+        .filter(beam => String(beam.sizingSet?.sizingSetId || '') === String(set?.sizingSetId || '')
+          && normalize(beam.quality || beam.sizingSet?.quality) === normalize(dispatch.quality || set?.quality))
         .map(beam => findCalculatedCount(beam.countMixDetails, count?.countId, line.countName))
         .filter(value => value != null && value !== '');
       const setCount = findCalculatedCount(set?.multipleTypeDetails, count?.countId, line.countName);
@@ -259,6 +262,7 @@ export const ReconciliationReportView = () => {
         ? [setCount]
         : set?.sizingCount != null && set.sizingCount !== '' ? [set.sizingCount] : [])];
       const key = `${dispatch.weftDispatchId}:${line.weftDispatchLineId || index}`;
+      const calculatedCount = calculatedValues.length ? calculatedValues.map(value => Number(value).toFixed(2)).join(', ') : '';
       return {
         key,
         dispatch,
@@ -267,10 +271,10 @@ export const ReconciliationReportView = () => {
         setNo: dispatch.setNo || set?.setNo || '-',
         quality: dispatch.quality || set?.quality || '-',
         countNumber: count?.countNumber ?? null,
-        calculatedCount: calculatedValues.length ? calculatedValues.map(value => Number(value).toFixed(2)).join(', ') : null,
+        calculatedCount: draft.calculatedCountOverrides?.[key] ?? calculatedCount,
       };
     })
-  ), [weaverBeams, selectedScopeDispatches, yarnCounts]);
+  ), [weaverBeams, selectedScopeDispatches, yarnCounts, draft.calculatedCountOverrides]);
   const selectedYarnRowList = useMemo(() => yarnRows.filter(row =>
     selectedYarnKeys.has(row.key)
   ), [yarnRows, selectedYarnKeys]);
@@ -299,9 +303,10 @@ export const ReconciliationReportView = () => {
       sizingSet: record.sizingSet || linkedBeam?.sizingSet,
       quality: record.quality || linkedBeam?.quality || record.sizingSet?.quality,
     });
-    return selectedBeamScopes.some(selectedScope => matchesScope(scope, selectedScope))
-      && selectedYarnScopes.some(selectedScope => matchesScope(scope, selectedScope));
-  }), [weaverFabricRecords, beams, selectedBeamScopes, selectedYarnScopes]);
+    return selectedBeamQuality !== null
+      && scope.quality === selectedBeamQuality
+      && selectedYarnScopes.some(selectedScope => scope.quality === selectedScope.quality);
+  }), [weaverFabricRecords, beams, selectedBeamQuality, selectedYarnScopes]);
   const selectedFabricRows = useMemo(() => eligibleFabricRecords.filter(record =>
     selectedFabricKeySet.has(String(record.fabricInwardId))
   ), [eligibleFabricRecords, selectedFabricKeySet]);
@@ -331,6 +336,7 @@ export const ReconciliationReportView = () => {
         yarnName: row.yarnName,
         countNumber: row.countNumber,
         inwardQty: 0,
+        returnedQty: 0,
       };
       current.inwardQty += Number(row.line.grossWeightKg || 0);
       yarnMap.set(key, current);
@@ -344,6 +350,7 @@ export const ReconciliationReportView = () => {
         yarnName: row.yarnName,
         countNumber: row.count,
         inwardQty: 0,
+        returnedQty: 0,
       };
       if (row.consumed == null || !Number.isFinite(Number(row.consumed))) {
         current.consumptionUnknown = true;
@@ -352,10 +359,26 @@ export const ReconciliationReportView = () => {
       }
       yarnMap.set(key, current);
     });
+    const selectedBeamIdSet = new Set(selectedBeamIds.map(String));
+    weavingReturns.forEach(record => {
+      if (!selectedBeamIdSet.has(String(record.beamInwardId))) return;
+      const countNumber = yarnCounts.find(item =>
+        normalize(item.countName) === normalize(record.yarnCount)
+      )?.countNumber ?? null;
+      const key = `${normalize(record.yarnCount)}:${countNumber ?? ''}`;
+      const current = yarnMap.get(key) || {
+        yarnName: record.yarnCount,
+        countNumber,
+        inwardQty: 0,
+        returnedQty: 0,
+      };
+      current.returnedQty += Number(record.weightKg || 0);
+      yarnMap.set(key, current);
+    });
     return [...yarnMap.values()]
       .map(row => ({ ...row, consumedQty: row.consumptionUnknown ? null : row.consumedQty }))
       .sort((a, b) => a.yarnName.localeCompare(b.yarnName));
-  }, [yarnRows, selectedYarnKeys, consumptionRows, selectedFabricKeySet]);
+  }, [yarnRows, selectedYarnKeys, consumptionRows, selectedFabricKeySet, selectedBeamIds, weavingReturns, yarnCounts]);
 
   const getFabricScope = record => {
     const linkedBeam = beams.find(beam => String(beam.beamId) === String(record.beamInwardId));
@@ -375,8 +398,9 @@ export const ReconciliationReportView = () => {
     return weaverFabricRecords
       .filter(record => {
         const scope = getFabricScope(record);
-        return selectedBeamScopes.some(beamScope => matchesScope(scope, beamScope))
-          && scopes.some(yarnScope => matchesScope(scope, yarnScope));
+        return selectedBeamQuality !== null
+          && scope.quality === selectedBeamQuality
+          && scopes.some(yarnScope => scope.quality === yarnScope.quality);
       })
       .map(record => String(record.fabricInwardId));
   };
@@ -398,7 +422,21 @@ export const ReconciliationReportView = () => {
     });
   };
 
+  const updateDraftOverride = (field, key, value) => {
+    setDraft(previous => ({
+      ...previous,
+      [field]: { ...(previous[field] || {}), [key]: value },
+    }));
+  };
+
   const toggleBeamSelection = (beamId, selected) => {
+    if (selected && selectedBeamQuality !== null) {
+      const beam = beamRows.find(({ beam: row }) => String(row.beamId) === String(beamId))?.beam;
+      if (beam && getRecordScope(beam).quality !== selectedBeamQuality) {
+        addToast('Select beams with the same quality', 'error');
+        return;
+      }
+    }
     setDraft(previous => {
       const current = previous.selectedBeamIds || [];
       const nextBeamIds = selected
@@ -408,7 +446,7 @@ export const ReconciliationReportView = () => {
         .filter(({ beam }) => nextBeamIds.includes(String(beam.beamId)))
         .map(({ beam }) => getRecordScope(beam));
       const allowedDispatches = weaverDispatches.filter(dispatch =>
-        scopes.some(scope => matchesScope(dispatch, scope))
+        scopes.some(scope => matchesQuality(dispatch, scope.quality))
       );
       const allowedYarnKeys = new Set(allowedDispatches.flatMap(dispatch =>
         (dispatch.lines || []).map((line, index) =>
@@ -479,6 +517,44 @@ export const ReconciliationReportView = () => {
     }
   };
 
+  const openWeavingReturn = (weaverName = '') => {
+    setReturnForm({
+      weaverName,
+      beamInwardId: '',
+      returnDate: new Date().toISOString().slice(0, 10),
+      yarnCount: '',
+      weightKg: '',
+      remark: '',
+    });
+    setReturnModalOpen(true);
+  };
+
+  const saveWeavingReturn = async event => {
+    event.preventDefault();
+    const beam = returnBeams.find(row => String(row.beamId) === String(returnForm.beamInwardId));
+    if (!beam) {
+      addToast('Select an active beam assigned to the selected weaver', 'error');
+      return;
+    }
+    setSavingReturn(true);
+    try {
+      const savedReturn = await api.yarnWeavingReturns.create({
+        beamInwardId: Number(beam.beamId),
+        yarnCount: returnForm.yarnCount,
+        returnDate: returnForm.returnDate,
+        weightKg: Number(returnForm.weightKg),
+        remark: returnForm.remark,
+      });
+      setWeavingReturns(previous => [savedReturn, ...previous]);
+      setReturnModalOpen(false);
+      addToast('Yarn return from weaving saved', 'success');
+    } catch (error) {
+      addToast(error.message || 'Could not save yarn return from weaving', 'error');
+    } finally {
+      setSavingReturn(false);
+    }
+  };
+
   return (
     <div className="content-area">
       {!creating && !viewingReport ? (
@@ -492,7 +568,10 @@ export const ReconciliationReportView = () => {
                   <span style={{ fontSize: '.8rem', color: 'var(--text-muted)' }}>Review yarn issued, fabric received, and calculated consumption by weaver.</span>
                 </div>
               </div>
-              <button type="button" className="btn btn-primary" onClick={openNew}><Plus size={16} /> New Reconciliation Report</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-secondary" onClick={openWeavingReturn}><RotateCcw size={16} /> Yarn Return from Weaving</button>
+                <button type="button" className="btn btn-primary" onClick={openNew}><Plus size={16} /> New Reconciliation Report</button>
+              </div>
             </div>
           </div>
           <div className="section-card" style={{ marginTop: 16 }}>
@@ -513,6 +592,31 @@ export const ReconciliationReportView = () => {
               </table>
             </div>
           </div>
+          <div className="section-card" style={{ marginTop: 16 }}>
+            <div className="section-card-header">
+              <h4 style={{ margin: 0 }}>Yarn Returns from Weaving</h4>
+              <span>{weavingReturns.length} saved return{weavingReturns.length === 1 ? '' : 's'}</span>
+            </div>
+            <div className="table-responsive">
+              <table className="data-table">
+                <thead><tr><th>Date</th><th>Weaver</th><th>Set No.</th><th>Beam No.</th><th>Yarn Count</th><th>Returned Weight (Kg)</th><th>Remark</th></tr></thead>
+                <tbody>{weavingReturns.length ? weavingReturns.map(record => {
+                  const beam = beams.find(row => String(row.beamId) === String(record.beamInwardId));
+                  return (
+                    <tr key={record.yarnWeavingReturnId}>
+                      <td>{formatDate(record.returnDate)}</td>
+                      <td>{record.weaverName}</td>
+                      <td>{beam?.sizingSet?.setNo || '-'}</td>
+                      <td>{beam?.beamNo || '-'}</td>
+                      <td>{record.yarnCount}</td>
+                      <td>{formatQty(record.weightKg)}</td>
+                      <td>{record.remark || '-'}</td>
+                    </tr>
+                  );
+                }) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>No yarn returns from weaving have been recorded.</td></tr>}</tbody>
+              </table>
+            </div>
+          </div>
           {reports[0]?.summary?.length > 0 && (
             <div className="section-card" style={{ marginTop: 16 }}>
               <div className="section-card-header">
@@ -526,7 +630,7 @@ export const ReconciliationReportView = () => {
                     <tr key={`${row.yarnName}-${row.countNumber}-${index}`}>
                       <td>{row.yarnName}</td><td>{row.countNumber ?? '-'}</td><td>—</td>
                       <td>{formatQty(row.inwardQty)}</td><td>{row.consumedQty == null ? '—' : formatQty(row.consumedQty)}</td>
-                      <td>—</td><td>—</td>
+                      <td>{row.returnedQty ? formatQty(row.returnedQty) : '—'}</td><td>—</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -542,7 +646,10 @@ export const ReconciliationReportView = () => {
                 <ClipboardCheck size={20} color="var(--primary-blue)" />
                 <h3 style={{ margin: 0 }}>{viewingReport ? `Reconciliation Report ${viewingReport.reportNo}` : 'New Reconciliation Report'}</h3>
               </div>
-              <button type="button" className="btn btn-secondary" onClick={() => { setCreating(false); setViewingReport(null); }}><ArrowLeft size={16} /> Back to dashboard</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => openWeavingReturn(draft.weaverName)}><RotateCcw size={16} /> Yarn Return from Weaving</button>
+                <button type="button" className="btn btn-secondary" onClick={() => { setCreating(false); setViewingReport(null); }}><ArrowLeft size={16} /> Back to dashboard</button>
+              </div>
             </div>
             <div className="form-grid-4" style={{ padding: 16 }}>
               <div className="form-group">
@@ -551,7 +658,7 @@ export const ReconciliationReportView = () => {
               </div>
               <div className="form-group">
                 <label>Weaver Name *</label>
-                <select className="form-control" value={selectedWeaver?.partyName || ''} onChange={event => { setSelectionModal(''); setDraft(previous => ({ ...previous, weaverName: event.target.value, selectedBeamIds: [], selectedYarnRows: [], selectedFabricIds: [] })); }} required>
+                <select className="form-control" value={selectedWeaver?.partyName || ''} onChange={event => { setSelectionModal(''); setDraft(previous => ({ ...previous, weaverName: event.target.value, selectedBeamIds: [], selectedYarnRows: [], selectedFabricIds: [], calculatedCountOverrides: {} })); }} required>
                   <option value="">Select weaver</option>
                   {weavers.map(party => <option key={party.partyId} value={party.partyName}>{party.partyName}</option>)}
                 </select>
@@ -594,7 +701,8 @@ export const ReconciliationReportView = () => {
                     <tbody>{selectedYarnRowList.length ? selectedYarnRowList.map(row => (
                       <tr key={row.key}>
                         <td>{row.dispatch.internalGatepassNo || '-'}</td><td>{formatDate(row.dispatch.dispatchDate)}</td><td>{row.setNo}</td><td>{row.quality}</td><td>{row.yarnName}</td>
-                        <td>{row.countNumber ?? '-'}</td><td>{row.calculatedCount ?? '-'}</td>
+                        <td>{row.countNumber ?? '-'}</td>
+                        <td><input type="text" className="form-control" value={row.calculatedCount} onChange={event => updateDraftOverride('calculatedCountOverrides', row.key, event.target.value)} aria-label={`Calculated count for ${row.yarnName}`} /></td>
                         <td>{formatQty(row.line.issuedBags)}</td><td>{formatQty(row.line.issuedPackages)}</td><td>{formatQty(row.line.grossWeightKg)}</td>
                       </tr>
                     )) : <tr><td colSpan="10" style={{ textAlign: 'center', padding: 24 }}>Select yarn issue rows for this report.</td></tr>}</tbody>
@@ -609,11 +717,11 @@ export const ReconciliationReportView = () => {
                 </div>
                 <div className="table-responsive">
                   <table className="data-table">
-                    <thead><tr><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Pick</th><th>Total Taga</th><th>Total Meter</th></tr></thead>
+                    <thead><tr><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Fold</th><th>Total Taga</th><th>Total Meter</th></tr></thead>
                     <tbody>{selectedFabricRows.length ? selectedFabricRows.map(record => (
                       <tr key={record.fabricInwardId}>
                         <td>{record.challanNo || '-'}</td><td>{formatDate(record.inwardDate)}</td><td>{record.setNo || record.sizingSet?.setNo || '-'}</td><td>{record.quality || record.sizingSet?.quality || '-'}</td>
-                        <td>{record.pick ?? '-'}</td><td>{record.taga ?? '-'}</td><td>{formatQty(record.meter)} m</td>
+                        <td>{record.fold ?? '-'}</td><td>{record.taga ?? '-'}</td><td>{formatQty(record.meter)} m</td>
                       </tr>
                     )) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>Select fabric inward rows for this report.</td></tr>}</tbody>
                   </table>
@@ -624,13 +732,13 @@ export const ReconciliationReportView = () => {
                 <div className="section-card-header"><h4 style={{ margin: 0 }}>Yarn Consumption from Fabric</h4><span>Calculated for selected fabric slips</span></div>
                 <div className="table-responsive">
                   <table className="data-table">
-                    <thead><tr><th>Quality</th><th>Pick</th><th>Taga</th><th>Meter</th><th>Yarn Name</th><th>Count</th><th>Consumed (Kg)</th></tr></thead>
+                    <thead><tr><th>Quality</th><th>Taga</th><th>Meter</th><th>Yarn Name</th><th>Count</th><th>Consumed (Kg)</th></tr></thead>
                     <tbody>{selectedConsumptionRows.length ? selectedConsumptionRows.map(row => (
                       <tr key={row.key}>
-                        <td>{row.quality}</td><td>{row.pick ?? '-'}</td><td>{row.taga ?? '-'}</td><td>{formatQty(row.meter)}</td>
+                        <td>{row.quality}</td><td>{row.taga ?? '-'}</td><td>{formatQty(row.meter)}</td>
                         <td>{row.yarnName}</td><td>{row.count ?? '-'}</td><td>{row.consumed == null ? '-' : formatQty(row.consumed)}</td>
                       </tr>
-                    )) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>Select fabric slips to view yarn consumption.</td></tr>}</tbody>
+                    )) : <tr><td colSpan="6" style={{ textAlign: 'center', padding: 24 }}>Select fabric slips to view yarn consumption.</td></tr>}</tbody>
                   </table>
                 </div>
               </div>
@@ -644,7 +752,7 @@ export const ReconciliationReportView = () => {
                       <tr key={`${row.yarnName}-${row.countNumber}-${index}`}>
                         <td>{row.yarnName}</td><td>{row.countNumber ?? '-'}</td><td>—</td>
                         <td>{formatQty(row.inwardQty)}</td><td>{row.consumedQty == null ? '—' : formatQty(row.consumedQty)}</td>
-                        <td>—</td><td>—</td>
+                        <td>{row.returnedQty ? formatQty(row.returnedQty) : '—'}</td><td>—</td>
                       </tr>
                     )) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>Select yarn and fabric rows to build the summary.</td></tr>}</tbody>
                   </table>
@@ -674,6 +782,13 @@ export const ReconciliationReportView = () => {
                       type="button"
                       className={`btn ${selectedBeamIds.includes(String(beam.beamId)) ? 'btn-secondary' : 'btn-primary'}`}
                       aria-pressed={selectedBeamIds.includes(String(beam.beamId))}
+                      disabled={selectedBeamQuality !== null
+                        && getRecordScope(beam).quality !== selectedBeamQuality
+                        && !selectedBeamIds.includes(String(beam.beamId))}
+                      title={selectedBeamQuality !== null
+                        && getRecordScope(beam).quality !== selectedBeamQuality
+                        ? 'Selected beams must have the same quality'
+                        : undefined}
                       onClick={() => toggleBeamSelection(String(beam.beamId), !selectedBeamIds.includes(String(beam.beamId)))}
                     >
                       {selectedBeamIds.includes(String(beam.beamId)) ? 'Remove' : 'Select'}
@@ -695,27 +810,129 @@ export const ReconciliationReportView = () => {
                 <tr key={row.key}>
                   <td><input type="checkbox" checked={selectedYarnKeys.has(row.key)} onChange={event => toggleSelection(row.key, event.target.checked, 'selectedYarnRows')} aria-label={`Select yarn issue row ${row.key}`} /></td>
                   <td>{row.dispatch.internalGatepassNo || '-'}</td><td>{formatDate(row.dispatch.dispatchDate)}</td><td>{row.setNo}</td><td>{row.quality}</td><td>{row.yarnName}</td>
-                  <td>{row.countNumber ?? '-'}</td><td>{row.calculatedCount ?? '-'}</td>
+                  <td>{row.countNumber ?? '-'}</td>
+                  <td><input type="text" className="form-control" value={row.calculatedCount} onChange={event => updateDraftOverride('calculatedCountOverrides', row.key, event.target.value)} aria-label={`Calculated count for ${row.yarnName}`} /></td>
                   <td>{formatQty(row.line.issuedBags)}</td><td>{formatQty(row.line.issuedPackages)}</td><td>{formatQty(row.line.grossWeightKg)}</td>
                 </tr>
-              )) : <tr><td colSpan="11" style={{ textAlign: 'center', padding: 24 }}>Select a beam first. No yarn issue rows are available for the selected set and quality.</td></tr>}</tbody>
+              )) : <tr><td colSpan="11" style={{ textAlign: 'center', padding: 24 }}>Select a beam first. No yarn issue rows are available for the selected quality.</td></tr>}</tbody>
             </table>
           ) : selectionModal === 'fabric' ? (
             <table className="data-table">
-              <thead><tr><th>Select</th><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Pick</th><th>Total Taga</th><th>Total Meter</th></tr></thead>
+              <thead><tr><th>Select</th><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Fold</th><th>Total Taga</th><th>Total Meter</th></tr></thead>
               <tbody>{eligibleFabricRecords.length ? eligibleFabricRecords.map(record => (
                 <tr key={record.fabricInwardId}>
                   <td><input type="checkbox" checked={selectedFabricKeySet.has(String(record.fabricInwardId))} onChange={event => toggleSelection(String(record.fabricInwardId), event.target.checked, 'selectedFabricIds')} aria-label={`Select fabric inward ${record.challanNo}`} /></td>
                   <td>{record.challanNo || '-'}</td><td>{formatDate(record.inwardDate)}</td><td>{record.setNo || record.sizingSet?.setNo || '-'}</td>
-                  <td>{record.quality || record.sizingSet?.quality || '-'}</td><td>{record.pick ?? '-'}</td><td>{record.taga ?? '-'}</td><td>{formatQty(record.meter)} m</td>
+                  <td>{record.quality || record.sizingSet?.quality || '-'}</td><td>{record.fold ?? '-'}</td><td>{record.taga ?? '-'}</td><td>{formatQty(record.meter)} m</td>
                 </tr>
-              )) : <tr><td colSpan="8" style={{ textAlign: 'center', padding: 24 }}>Select a beam and yarn issue first. No fabric inward rows match that set and quality.</td></tr>}</tbody>
+              )) : <tr><td colSpan="8" style={{ textAlign: 'center', padding: 24 }}>Select a beam and yarn issue first. No fabric inward rows match the selected quality.</td></tr>}</tbody>
             </table>
           ) : null}
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
           <button type="button" className="btn btn-primary" onClick={() => setSelectionModal('')}>Done</button>
         </div>
+      </Modal>
+      <Modal
+        isOpen={returnModalOpen}
+        onClose={() => setReturnModalOpen(false)}
+        title="Yarn Return from Weaving"
+      >
+        <form onSubmit={saveWeavingReturn}>
+          <p style={{ color: 'var(--text-muted)', marginTop: 0 }}>
+            This is a new return entry linked only to the selected beam, not to an earlier yarn dispatch or report.
+          </p>
+          <div className="form-grid-2">
+            <div className="form-group">
+              <label>Weaver *</label>
+              <select
+                className="form-control"
+                value={returnForm.weaverName}
+                onChange={event => setReturnForm(previous => ({
+                  ...previous,
+                  weaverName: event.target.value,
+                  beamInwardId: '',
+                }))}
+                required
+              >
+                <option value="">Select weaver</option>
+                {weavers.map(party => <option key={party.partyId} value={party.partyName}>{party.partyName}</option>)}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Beam *</label>
+              <select
+                className="form-control"
+                value={returnForm.beamInwardId}
+                onChange={event => setReturnForm(previous => ({ ...previous, beamInwardId: event.target.value }))}
+                disabled={!returnForm.weaverName}
+                required
+              >
+                <option value="">Select beam</option>
+                {returnBeams.map(beam => (
+                  <option key={beam.beamId} value={beam.beamId}>
+                    {`${beam.beamNo || `Beam ${beam.beamId}`} · ${beam.sizingSet?.setNo || 'No set'} · ${beam.quality || beam.sizingSet?.quality || 'No quality'}`}
+                  </option>
+                ))}
+              </select>
+              {returnForm.weaverName && !returnBeams.length && (
+                <small style={{ color: 'var(--text-muted)' }}>No active beam is assigned to this weaver.</small>
+              )}
+            </div>
+            <div className="form-group">
+              <label>Return Date *</label>
+              <input
+                type="date"
+                className="form-control"
+                value={returnForm.returnDate}
+                onChange={event => setReturnForm(previous => ({ ...previous, returnDate: event.target.value }))}
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label>Yarn Count *</label>
+              <select
+                className="form-control"
+                value={returnForm.yarnCount}
+                onChange={event => setReturnForm(previous => ({ ...previous, yarnCount: event.target.value }))}
+                required
+              >
+                <option value="">Select yarn count</option>
+                {yarnCounts.filter(count => count.active !== false).map(count => (
+                  <option key={count.countId} value={count.countName}>
+                    {count.countNumber ? `${count.countName} (${count.countNumber})` : count.countName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Returned Weight (Kg) *</label>
+              <input
+                type="number"
+                min="0.001"
+                step="0.001"
+                className="form-control"
+                value={returnForm.weightKg}
+                onChange={event => setReturnForm(previous => ({ ...previous, weightKg: event.target.value }))}
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label>Remark</label>
+              <input
+                className="form-control"
+                value={returnForm.remark}
+                onChange={event => setReturnForm(previous => ({ ...previous, remark: event.target.value }))}
+              />
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setReturnModalOpen(false)}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={savingReturn}>
+              <Save size={16} /> {savingReturn ? 'Saving...' : 'Save Yarn Return'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
