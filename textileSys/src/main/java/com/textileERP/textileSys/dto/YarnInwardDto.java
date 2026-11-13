@@ -13,6 +13,9 @@ import java.time.LocalDate;
 public class YarnInwardDto {
 
     private Long orderId;
+    private Long yarnBookingId;
+    private boolean clearFabricOrder;
+    private boolean clearYarnBooking;
     private LocalDate inwardDate;
     private Long countId;
     private Long tickitId;

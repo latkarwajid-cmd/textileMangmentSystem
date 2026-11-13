@@ -28,6 +28,7 @@ public class YarnInwardService {
     private final SizingUnitRepository sizingUnitRepository;
     private final RewindingYarnReceiveRepository rewindingReceiveRepository;
     private final YarnReceiveDyeingRepository dyeingReceiveRepository;
+    private final YarnBookingRepository yarnBookingRepository;
 
     public YarnInwardService(
             YarnInwardRepository yarnInwardRepository,
@@ -38,7 +39,8 @@ public class YarnInwardService {
             YarnStorageLocationRepository yarnStorageLocationRepository,
             SizingUnitRepository sizingUnitRepository,
             RewindingYarnReceiveRepository rewindingReceiveRepository,
-            YarnReceiveDyeingRepository dyeingReceiveRepository) {
+            YarnReceiveDyeingRepository dyeingReceiveRepository,
+            YarnBookingRepository yarnBookingRepository) {
 
         this.yarnInwardRepository = yarnInwardRepository;
         this.fabricOrderRepository = fabricOrderRepository;
@@ -49,6 +51,7 @@ public class YarnInwardService {
         this.sizingUnitRepository = sizingUnitRepository;
         this.rewindingReceiveRepository = rewindingReceiveRepository;
         this.dyeingReceiveRepository = dyeingReceiveRepository;
+        this.yarnBookingRepository = yarnBookingRepository;
     }
 
     // ============================================================
@@ -554,10 +557,18 @@ public class YarnInwardService {
 
             entity.setOrder(order);
 
-        } else if (
-                entity.getYarnInwardId() == null) {
+        } else if (dto.isClearFabricOrder() || entity.getYarnInwardId() == null) {
 
             entity.setOrder(null);
+        }
+
+        if (dto.getYarnBookingId() != null) {
+            YarnBooking booking = yarnBookingRepository.findById(dto.getYarnBookingId())
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Yarn booking not found with id: " + dto.getYarnBookingId()));
+            entity.setYarnBooking(booking);
+        } else if (dto.isClearYarnBooking() || entity.getYarnInwardId() == null) {
+            entity.setYarnBooking(null);
         }
 
         // --------------------------------------------------------

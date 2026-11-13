@@ -3,6 +3,7 @@ import { CheckSquare, Edit2, Eye, PackageCheck, Plus, Save, Square, Trash2 } fro
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
+import { SelectionButton } from '../components/SelectionButton';
 
 const hasRemainingFabric = record =>
   (record.tagaRows || []).some(row => !row.issuedForProcessing);
@@ -337,7 +338,7 @@ export const FabricProcessingIssueView = () => {
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th><input type="checkbox" aria-label="Select all available Taga" checked={allTagasSelected} onChange={toggleAllTagas} disabled={!availableTagaIds.length} /></th>
+                        <th>Selection</th>
                         <th>Sr. No.</th>
                         <th>Taga No.</th>
                         <th>Meter</th>
@@ -351,7 +352,13 @@ export const FabricProcessingIssueView = () => {
                         const id = String(row.fabricInwardTagaRowId);
                         return (
                           <tr key={id}>
-                            <td><input type="checkbox" aria-label={`Select Taga ${row.tagaNo || row.srNo}`} checked={selectedTagaIds.includes(id)} onChange={() => toggleTaga(id)} /></td>
+                            <td>
+                              <SelectionButton
+                                selected={selectedTagaIds.includes(id)}
+                                onClick={() => toggleTaga(id)}
+                                ariaLabel={`${selectedTagaIds.includes(id) ? 'Deselect' : 'Select'} Taga ${row.tagaNo || row.srNo}`}
+                              />
+                            </td>
                             <td>{row.srNo ?? '-'}</td>
                             <td>{row.tagaNo || '-'}</td>
                             <td>{Number(row.meter || 0).toFixed(3)}</td>
@@ -489,7 +496,7 @@ export const FabricProcessingIssueView = () => {
             <div style={{ margin: '16px 0' }}>
               <h4 style={{ margin: '0 0 8px' }}>Select Taga to Keep in Processing</h4>
               <p style={{ color: 'var(--text-muted)', margin: '0 0 10px' }}>
-                Uncheck a Taga to remove it from this processing record and restore it to Fabric Inward. If it was already received, its link to the receipt history will also be removed.
+                Use Restore to remove a Taga from this processing record and return it to Fabric Inward. If it was already received, its link to the receipt history will also be removed.
               </p>
               <div className="table-responsive">
                 <table className="data-table">
@@ -504,11 +511,12 @@ export const FabricProcessingIssueView = () => {
                       return (
                         <tr key={lineId}>
                           <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`Keep Taga ${line.tagaNo || line.srNo || lineId} in processing`}
-                              checked={retained}
-                              onChange={() => setEditRetainedLineIds(current => current.includes(lineId)
+                            <SelectionButton
+                              selected={retained}
+                              selectedLabel="Keep"
+                              unselectedLabel="Restore"
+                              ariaLabel={`${retained ? 'Keep' : 'Restore'} Taga ${line.tagaNo || line.srNo || lineId} ${retained ? 'in processing' : 'to inward'}`}
+                              onClick={() => setEditRetainedLineIds(current => current.includes(lineId)
                                 ? current.filter(id => id !== lineId)
                                 : [...current, lineId])}
                             />

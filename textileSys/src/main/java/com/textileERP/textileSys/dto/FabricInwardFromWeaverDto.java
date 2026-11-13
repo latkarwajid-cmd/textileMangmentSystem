@@ -21,6 +21,8 @@ public class FabricInwardFromWeaverDto {
     private BigDecimal weightGramPerMeter;
     private BigDecimal fold;
     private BigDecimal pick;
+    private BigDecimal actualCount;
+    private BigDecimal reedSpace;
     private List<TagaRow> tagaRows;
 
     @Data

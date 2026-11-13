@@ -5,6 +5,8 @@ import com.textileERP.textileSys.model.RewindingIssue;
 import com.textileERP.textileSys.model.RewindingYarnReceive;
 import com.textileERP.textileSys.model.RewindingYarnReceiveLine;
 import com.textileERP.textileSys.model.YarnInward;
+import com.textileERP.textileSys.model.YarnBooking;
+import com.textileERP.textileSys.model.FabricOrder;
 import com.textileERP.textileSys.model.YarnOutDyeing;
 import com.textileERP.textileSys.model.YarnReceiveDyeing;
 import com.textileERP.textileSys.repository.FabricOrderRepository;
@@ -13,6 +15,7 @@ import com.textileERP.textileSys.repository.SizingUnitRepository;
 import com.textileERP.textileSys.repository.TickitsRepository;
 import com.textileERP.textileSys.repository.YarnCountRepository;
 import com.textileERP.textileSys.repository.YarnInwardRepository;
+import com.textileERP.textileSys.repository.YarnBookingRepository;
 import com.textileERP.textileSys.repository.YarnStorageLocationRepository;
 import com.textileERP.textileSys.repository.RewindingYarnReceiveRepository;
 import com.textileERP.textileSys.repository.YarnReceiveDyeingRepository;
@@ -27,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -35,6 +39,8 @@ class YarnInwardServiceTest {
 
     @Mock
     private YarnInwardRepository yarnInwardRepository;
+    @Mock
+    private YarnBookingRepository yarnBookingRepository;
     @Mock
     private FabricOrderRepository fabricOrderRepository;
     @Mock
@@ -77,6 +83,40 @@ class YarnInwardServiceTest {
         YarnInward saved = service.createYarnInward(request);
 
         assertEquals("DYED", saved.getType());
+    }
+
+    @Test
+    void create_shouldLinkSelectedYarnBooking() {
+        YarnBooking booking = new YarnBooking();
+        booking.setYarnBookingId(4L);
+        when(yarnBookingRepository.findById(4L)).thenReturn(Optional.of(booking));
+        YarnInwardDto request = new YarnInwardDto();
+        request.setYarnBookingId(4L);
+        when(yarnInwardRepository.save(any(YarnInward.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        YarnInward saved = service.createYarnInward(request);
+
+        assertEquals(booking, saved.getYarnBooking());
+    }
+
+    @Test
+    void update_shouldClearPreviousOrderAndBookingWhenSwitchingSources() {
+        YarnInward existing = new YarnInward();
+        existing.setYarnInwardId(9L);
+        existing.setOrder(new FabricOrder());
+        existing.setYarnBooking(new YarnBooking());
+        when(yarnInwardRepository.findById(9L)).thenReturn(Optional.of(existing));
+        when(yarnInwardRepository.save(any(YarnInward.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        YarnInwardDto request = new YarnInwardDto();
+        request.setClearFabricOrder(true);
+        request.setClearYarnBooking(true);
+
+        YarnInward updated = service.updateYarnInward(9L, request);
+
+        assertNull(updated.getOrder());
+        assertNull(updated.getYarnBooking());
     }
 
     @Test

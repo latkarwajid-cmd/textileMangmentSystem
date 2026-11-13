@@ -3,10 +3,14 @@ import { ArrowLeft, ClipboardCheck, Eye, Plus, RotateCcw, Save } from 'lucide-re
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
+import { SelectionButton } from '../components/SelectionButton';
 
 const STORAGE_KEY = 'textile_reconciliation_reports';
 const EMPTY_SELECTION = [];
 const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const getYarnSourceKey = (dispatchId, lineId) => dispatchId != null && lineId != null
+  ? `${dispatchId}:${lineId}`
+  : '';
 const nextReconciliationNumber = reports => {
   const highest = reports.reduce((max, report) => {
     const match = String(report.reportNo || '').trim().match(/^(?:REC(?:ONCILIATION)?[-\s]*)?(\d+)$/i);
@@ -29,6 +33,20 @@ const formatDate = value => {
 const formatQty = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
   ? Number(value).toLocaleString('en-IN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
   : '-';
+const getFabricInput = (record, field, draft) => {
+  const key = String(record.fabricInwardId);
+  const override = draft.fabricCalculationOverrides?.[key]?.[field];
+  if (override !== undefined && override !== null) return override;
+  if (field === 'foldPercent') {
+    return draft.foldPercentOverrides?.[key] ?? record.fold ?? '';
+  }
+  return record[field] ?? '';
+};
+const getFoldPercent = (record, draft) => {
+  const value = getFabricInput(record, 'foldPercent', draft);
+  const percent = Number(value);
+  return value !== '' && value != null && Number.isFinite(percent) && percent >= 0 ? percent : 0;
+};
 const getRecordScope = record => ({
   sizingSetId: String(record?.sizingSet?.sizingSetId || record?.sizingSetId || ''),
   quality: normalize(record?.quality || record?.sizingSet?.quality),
@@ -75,69 +93,17 @@ const getFabricWeaverName = (record, beams, dispatches) => {
     || linkedDispatch?.weavingUnit || '';
 };
 
-const getConsumedYarnRows = (fabricRecord, dispatch, yarnCounts) => {
-  if (!dispatch) {
-    return [{
-      key: `${fabricRecord.fabricInwardId}-unknown`,
-      fabricId: String(fabricRecord.fabricInwardId),
-      quality: fabricRecord.quality || '-',
-      taga: fabricRecord.taga,
-      meter: fabricRecord.meter,
-      yarnName: 'Unknown',
-      count: null,
-      consumed: null,
-    }];
-  }
-
-  const savedRequirements = readArray(dispatch.weftRequirements)
-    .filter(requirement => String(requirement.count || '').trim());
-  const requirements = savedRequirements.length
-    ? savedRequirements
-    : [...new Map((dispatch.lines || [])
-      .map(line => String(line.countName || '').trim())
-      .filter(Boolean)
-      .map(count => [normalize(count), { count }]))
-      .values()];
-  const meter = Number(fabricRecord.meter);
-  const beamMeters = Number(dispatch.beamAllocatedMeters);
-  const rows = requirements.map((requirement, index) => {
-    const count = yarnCounts.find(item =>
-      normalize(item.countName) === normalize(requirement.count)
-    );
-    let consumed = null;
-    if (Number.isFinite(meter) && meter >= 0 && beamMeters > 0 && Number(requirement.requiredWeft) >= 0) {
-      consumed = Number(requirement.requiredWeft) * meter / beamMeters;
-    }
-    return {
-      key: `${fabricRecord.fabricInwardId}-${index}`,
-      fabricId: String(fabricRecord.fabricInwardId),
-      quality: fabricRecord.quality || '-',
-      taga: fabricRecord.taga,
-      meter: fabricRecord.meter,
-      yarnName: requirement.count || 'Unknown',
-      count: count?.countNumber ?? null,
-      consumed,
-    };
-  });
-  return rows.length ? rows : [{
-    key: `${fabricRecord.fabricInwardId}-unknown`,
-    fabricId: String(fabricRecord.fabricInwardId),
-    quality: fabricRecord.quality || '-',
-    taga: fabricRecord.taga,
-    meter: fabricRecord.meter,
-    yarnName: 'Unknown',
-    count: null,
-    consumed: null,
-  }];
-};
-
 const emptyDraft = () => ({
   reportNo: '',
   weaverName: '',
   selectedBeamIds: [],
   selectedYarnRows: [],
   selectedFabricIds: [],
+  selectedWeavingReturnIds: [],
   calculatedCountOverrides: {},
+  foldPercentOverrides: {},
+  fabricCalculationOverrides: {},
+  openingSourceReportId: '',
 });
 
 export const ReconciliationReportView = () => {
@@ -174,12 +140,18 @@ export const ReconciliationReportView = () => {
       api.weftDispatches.getAll(),
       api.fabricInwardFromWeavers.getAll(),
       api.yarnWeavingReturns.getAll(),
-    ]).then(([beamRows, dispatchRows, fabricRows, returnRows]) => {
+      api.yarnReconciliationReports.getAll(),
+    ]).then(([beamRows, dispatchRows, fabricRows, returnRows, savedReports]) => {
       if (!active) return;
       setBeams(Array.isArray(beamRows) ? beamRows.filter(row => !row.archived && String(row.status || '').toUpperCase() !== 'DELETED') : []);
       setDispatches(Array.isArray(dispatchRows) ? dispatchRows : []);
       setFabricRecords(Array.isArray(fabricRows) ? fabricRows.filter(row => !row.archived) : []);
       setWeavingReturns(Array.isArray(returnRows) ? returnRows : []);
+      if (Array.isArray(savedReports)) {
+        const remoteReportNos = new Set(savedReports.map(report => normalize(report.reportNo)));
+        const legacyReports = readReports().filter(report => !remoteReportNos.has(normalize(report.reportNo)));
+        setReports([...savedReports, ...legacyReports]);
+      }
     }).catch(error => {
       if (!active) return;
       setLoadError(error.message || 'Could not load reconciliation source records');
@@ -195,14 +167,18 @@ export const ReconciliationReportView = () => {
     .sort((a, b) => String(a.partyName || '').localeCompare(String(b.partyName || ''))), [parties]);
   const selectedWeaver = weavers.find(party => normalize(party.partyName) === normalize(draft.weaverName));
   const returnBeams = useMemo(() => beams.filter(beam =>
-    normalize(beamWeaverName(beam.storedAt)) === normalize(returnForm.weaverName)
-  ), [beams, returnForm.weaverName]);
+    (draft.selectedBeamIds || EMPTY_SELECTION).includes(String(beam.beamId))
+  ), [beams, draft.selectedBeamIds]);
   const selectedBeamIds = draft.selectedBeamIds || EMPTY_SELECTION;
   const selectedYarnRows = draft.selectedYarnRows || EMPTY_SELECTION;
   const selectedFabricIds = draft.selectedFabricIds || EMPTY_SELECTION;
+  const selectedWeavingReturnIds = draft.selectedWeavingReturnIds || EMPTY_SELECTION;
   const selectedYarnKeys = useMemo(() => new Set(selectedYarnRows), [selectedYarnRows]);
   const selectedFabricKeySet = useMemo(() => new Set(selectedFabricIds.map(String)), [selectedFabricIds]);
-
+  const selectedWeavingReturnIdSet = useMemo(() => new Set(selectedWeavingReturnIds.map(String)), [selectedWeavingReturnIds]);
+  const selectedWeavingReturnRows = useMemo(() => weavingReturns.filter(record =>
+    selectedWeavingReturnIdSet.has(String(record.yarnWeavingReturnId))
+  ), [weavingReturns, selectedWeavingReturnIdSet]);
   const weaverDispatches = useMemo(() => dispatches.filter(dispatch =>
     normalize(dispatch.weavingUnit) === normalize(draft.weaverName)
   ), [dispatches, draft.weaverName]);
@@ -216,11 +192,6 @@ export const ReconciliationReportView = () => {
     );
   }), [beams, draft.weaverName, weaverDispatches]);
 
-  const beamsUsedByOtherReports = useMemo(() => new Set(reports
-    .filter(report => report.reportNo !== viewingReport?.reportNo)
-    .flatMap(report => report.selectedBeamIds || [])
-    .map(String)), [reports, viewingReport]);
-
   const beamRows = useMemo(() => weaverBeams.map(beam => {
     const matchingDispatches = weaverDispatches.filter(dispatch =>
       String(dispatch.sizingSet?.sizingSetId || '') === String(beam.sizingSet?.sizingSetId || '')
@@ -228,10 +199,26 @@ export const ReconciliationReportView = () => {
     );
     return { beam, dispatches: matchingDispatches };
   }), [weaverBeams, weaverDispatches]);
-  const availableBeamRows = useMemo(() => beamRows.filter(({ beam }) =>
-    !beamsUsedByOtherReports.has(String(beam.beamId))
-      || selectedBeamIds.includes(String(beam.beamId))
-  ), [beamRows, beamsUsedByOtherReports, selectedBeamIds]);
+  const availableBeamRows = beamRows;
+  const yarnRowsUsedByOtherReports = useMemo(() => new Set(reports
+    .filter(report => report.reportNo !== viewingReport?.reportNo)
+    .flatMap(report => Array.isArray(report.selectedYarnSources)
+      ? report.selectedYarnSources.map(source => getYarnSourceKey(source.dispatchId, source.lineId))
+      : [])
+    .filter(Boolean)), [reports, viewingReport]);
+  const fabricRowsUsedByOtherReports = useMemo(() => new Set(reports
+    .filter(report => report.reportNo !== viewingReport?.reportNo)
+    .flatMap(report => report.selectedFabricIds || [])
+    .map(String)), [reports, viewingReport]);
+  const returnsUsedByOtherReports = useMemo(() => new Set(reports
+    .filter(report => report.reportNo !== viewingReport?.reportNo)
+    .flatMap(report => report.selectedWeavingReturnIds || [])
+    .map(String)), [reports, viewingReport]);
+  const eligibleWeavingReturns = useMemo(() => weavingReturns.filter(record =>
+    selectedBeamIds.includes(String(record.beamInwardId))
+      && normalize(record.weaverName) === normalize(draft.weaverName)
+      && !returnsUsedByOtherReports.has(String(record.yarnWeavingReturnId))
+  ), [weavingReturns, selectedBeamIds, draft.weaverName, returnsUsedByOtherReports]);
   const selectedBeamRows = useMemo(() => beamRows.filter(({ beam }) =>
     selectedBeamIds.includes(String(beam.beamId))
   ), [beamRows, selectedBeamIds]);
@@ -243,10 +230,14 @@ export const ReconciliationReportView = () => {
     });
     return [...scopes.values()];
   }, [selectedBeamRows]);
+  const selectedSizingSetId = selectedBeamScopes[0]?.sizingSetId ?? '';
+  const selectedSizingSetNo = selectedBeamRows[0]?.beam.sizingSet?.setNo || '';
   const selectedBeamQuality = selectedBeamScopes[0]?.quality ?? null;
   const selectedScopeDispatches = useMemo(() => weaverDispatches.filter(dispatch =>
-    selectedBeamQuality !== null && matchesQuality(dispatch, selectedBeamQuality)
-  ), [weaverDispatches, selectedBeamQuality]);
+    selectedBeamQuality !== null
+      && String(dispatch.sizingSet?.sizingSetId || '') === selectedSizingSetId
+      && matchesQuality(dispatch, selectedBeamQuality)
+  ), [weaverDispatches, selectedBeamQuality, selectedSizingSetId]);
 
   const yarnRows = useMemo(() => selectedScopeDispatches.flatMap(dispatch =>
     (dispatch.lines || []).map((line, index) => {
@@ -261,7 +252,8 @@ export const ReconciliationReportView = () => {
       const calculatedValues = [...new Set(beamCounts.length ? beamCounts : setCount != null && setCount !== ''
         ? [setCount]
         : set?.sizingCount != null && set.sizingCount !== '' ? [set.sizingCount] : [])];
-      const key = `${dispatch.weftDispatchId}:${line.weftDispatchLineId || index}`;
+      const key = getYarnSourceKey(dispatch.weftDispatchId, line.weftDispatchLineId)
+        || `${dispatch.weftDispatchId}:${index}`;
       const calculatedCount = calculatedValues.length ? calculatedValues.map(value => Number(value).toFixed(2)).join(', ') : '';
       return {
         key,
@@ -297,6 +289,7 @@ export const ReconciliationReportView = () => {
     return [...scopes.values()];
   }, [selectedYarnDispatches]);
   const eligibleFabricRecords = useMemo(() => weaverFabricRecords.filter(record => {
+    if (fabricRowsUsedByOtherReports.has(String(record.fabricInwardId))) return false;
     const linkedBeam = beams.find(beam => String(beam.beamId) === String(record.beamInwardId));
     const scope = getRecordScope({
       ...record,
@@ -304,81 +297,104 @@ export const ReconciliationReportView = () => {
       quality: record.quality || linkedBeam?.quality || record.sizingSet?.quality,
     });
     return selectedBeamQuality !== null
+      && scope.sizingSetId === selectedSizingSetId
       && scope.quality === selectedBeamQuality
-      && selectedYarnScopes.some(selectedScope => scope.quality === selectedScope.quality);
-  }), [weaverFabricRecords, beams, selectedBeamQuality, selectedYarnScopes]);
+      && selectedYarnScopes.some(selectedScope =>
+        scope.sizingSetId === selectedScope.sizingSetId
+          && scope.quality === selectedScope.quality
+      );
+  }), [weaverFabricRecords, beams, selectedBeamQuality, selectedSizingSetId, selectedYarnScopes, fabricRowsUsedByOtherReports]);
   const selectedFabricRows = useMemo(() => eligibleFabricRecords.filter(record =>
     selectedFabricKeySet.has(String(record.fabricInwardId))
   ), [eligibleFabricRecords, selectedFabricKeySet]);
 
-  const consumptionRows = useMemo(() => eligibleFabricRecords.flatMap(record => {
-    const linkedBeam = beams.find(beam => String(beam.beamId) === String(record.beamInwardId));
-    const setId = record.sizingSet?.sizingSetId || linkedBeam?.sizingSet?.sizingSetId;
-    const exactDispatch = selectedYarnDispatches.find(item => String(item.weftDispatchId) === String(record.weftDispatchId));
-    const matchingDispatches = selectedYarnDispatches.filter(item =>
-      String(item.sizingSet?.sizingSetId || '') === String(setId || '')
-      && normalize(item.quality || item.sizingSet?.quality) === normalize(record.quality || linkedBeam?.quality || record.sizingSet?.quality)
-      && (!linkedBeam?.beamNo || !item.beamSerialNo || normalize(item.beamSerialNo) === normalize(linkedBeam.beamNo))
+  const consumptionRows = useMemo(() => selectedFabricRows.map(record => {
+    const meter = Number(record.meter);
+    const pick = Number(getFabricInput(record, 'pick', draft));
+    const reedSpace = Number(getFabricInput(record, 'reedSpace', draft));
+    const actualCount = Number(getFabricInput(record, 'actualCount', draft));
+    const foldPercent = getFoldPercent(record, draft);
+    const foldMeter = Number.isFinite(meter) && meter >= 0 ? meter * foldPercent / 100 : null;
+    const validInputs = [meter, pick, reedSpace, actualCount].every(Number.isFinite)
+      && meter > 0 && pick > 0 && reedSpace > 0 && actualCount > 0;
+    const weftConsumption = validInputs
+      ? (reedSpace * pick) / (1693.33 * actualCount) * 1.05
+      : null;
+    const usedYarn = foldMeter != null && weftConsumption != null
+      ? foldMeter * weftConsumption
+      : null;
+    const matchedCount = yarnCounts.find(item =>
+      Number(item.countNumber) === actualCount
     );
-    const dispatch = exactDispatch || (matchingDispatches.length === 1 ? matchingDispatches[0] : null);
-    return getConsumedYarnRows(record, dispatch, yarnCounts);
-  }), [eligibleFabricRecords, beams, selectedYarnDispatches, yarnCounts]);
+    return {
+      key: String(record.fabricInwardId),
+      fabricId: String(record.fabricInwardId),
+      quality: record.quality || record.sizingSet?.quality || '-',
+      taga: record.taga,
+      meter,
+      foldPercent,
+      foldMeter,
+      pick,
+      actualCount,
+      reedSpace,
+      yarnName: matchedCount?.countName || (actualCount > 0 ? `Count ${actualCount}` : 'Unknown'),
+      count: actualCount > 0 ? actualCount : null,
+      weftConsumption,
+      consumed: usedYarn,
+    };
+  }), [selectedFabricRows, yarnCounts, draft]);
 
   const selectedConsumptionRows = useMemo(() => consumptionRows.filter(row =>
     selectedFabricKeySet.has(row.fabricId)
   ), [consumptionRows, selectedFabricKeySet]);
   const summaryRows = useMemo(() => {
-    const selectedYarn = yarnRows.filter(row => selectedYarnKeys.has(row.key));
     const yarnMap = new Map();
-    selectedYarn.forEach(row => {
-      const key = `${normalize(row.yarnName)}:${row.countNumber ?? ''}`;
+    const addRow = yarnName => {
+      const key = normalize(yarnName);
       const current = yarnMap.get(key) || {
-        yarnName: row.yarnName,
-        countNumber: row.countNumber,
+        yarnName,
         inwardQty: 0,
-        returnedQty: 0,
+        consumedQty: 0,
       };
-      current.inwardQty += Number(row.line.grossWeightKg || 0);
       yarnMap.set(key, current);
+      return current;
+    };
+    selectedYarnRowList.forEach(row => {
+      addRow(row.yarnName).inwardQty += Number(row.line.grossWeightKg || 0);
     });
-    const selectedFabricConsumption = consumptionRows.filter(row =>
-      selectedFabricKeySet.has(row.fabricId)
-    );
-    selectedFabricConsumption.forEach(row => {
-      const key = `${normalize(row.yarnName)}:${row.count ?? ''}`;
-      const current = yarnMap.get(key) || {
-        yarnName: row.yarnName,
-        countNumber: row.count,
-        inwardQty: 0,
-        returnedQty: 0,
-      };
-      if (row.consumed == null || !Number.isFinite(Number(row.consumed))) {
+    selectedWeavingReturnRows.forEach(record => {
+      const current = addRow(record.yarnCount);
+      current.returnedQty = (current.returnedQty || 0) + Number(record.weightKg || 0);
+    });
+    consumptionRows.forEach(row => {
+      const current = addRow(row.yarnName);
+      if (row.consumed == null || !Number.isFinite(row.consumed)) {
         current.consumptionUnknown = true;
-      } else if (!current.consumptionUnknown) {
-        current.consumedQty = (current.consumedQty || 0) + Number(row.consumed);
+      } else {
+        current.consumedQty += row.consumed;
       }
-      yarnMap.set(key, current);
     });
-    const selectedBeamIdSet = new Set(selectedBeamIds.map(String));
-    weavingReturns.forEach(record => {
-      if (!selectedBeamIdSet.has(String(record.beamInwardId))) return;
-      const countNumber = yarnCounts.find(item =>
-        normalize(item.countName) === normalize(record.yarnCount)
-      )?.countNumber ?? null;
-      const key = `${normalize(record.yarnCount)}:${countNumber ?? ''}`;
-      const current = yarnMap.get(key) || {
-        yarnName: record.yarnCount,
-        countNumber,
-        inwardQty: 0,
-        returnedQty: 0,
-      };
-      current.returnedQty += Number(record.weightKg || 0);
-      yarnMap.set(key, current);
-    });
-    return [...yarnMap.values()]
-      .map(row => ({ ...row, consumedQty: row.consumptionUnknown ? null : row.consumedQty }))
-      .sort((a, b) => a.yarnName.localeCompare(b.yarnName));
-  }, [yarnRows, selectedYarnKeys, consumptionRows, selectedFabricKeySet, selectedBeamIds, weavingReturns, yarnCounts]);
+    return [...yarnMap.values()].sort((a, b) => a.yarnName.localeCompare(b.yarnName));
+  }, [selectedYarnRowList, selectedWeavingReturnRows, consumptionRows]);
+  const selectedInwardYarnKg = summaryRows.reduce((total, row) =>
+    total + row.inwardQty - (row.returnedQty || 0), 0);
+  const selectedUsedYarnKg = consumptionRows.reduce((total, row) =>
+    total + (row.consumed == null ? 0 : row.consumed), 0);
+  const previousSetReports = useMemo(() => reports
+    .filter(report => String(report.sizingSetId || '') === selectedSizingSetId
+      && Number.isFinite(Number(report.remainingYarnKg))
+      && report.id != null
+      && String(report.id) !== String(viewingReport?.id || '')
+      && report.reportNo !== viewingReport?.reportNo)
+    .sort((first, second) => String(second.createdAt || '').localeCompare(String(first.createdAt || ''))),
+  [reports, selectedSizingSetId, viewingReport]);
+  const latestPreviousSetReport = previousSetReports[0] || null;
+  const openingSourceReport = draft.openingSourceReportId === 'none'
+    ? null
+    : previousSetReports.find(report => String(report.id) === String(draft.openingSourceReportId))
+      || (draft.openingSourceReportId === '' ? latestPreviousSetReport : null);
+  const openingYarnKg = Number(openingSourceReport?.remainingYarnKg || 0);
+  const remainingYarnKg = openingYarnKg + selectedInwardYarnKg - selectedUsedYarnKg;
 
   const getFabricScope = record => {
     const linkedBeam = beams.find(beam => String(beam.beamId) === String(record.beamInwardId));
@@ -399,6 +415,7 @@ export const ReconciliationReportView = () => {
       .filter(record => {
         const scope = getFabricScope(record);
         return selectedBeamQuality !== null
+          && scope.sizingSetId === selectedSizingSetId
           && scope.quality === selectedBeamQuality
           && scopes.some(yarnScope => scope.quality === yarnScope.quality);
       })
@@ -429,11 +446,26 @@ export const ReconciliationReportView = () => {
     }));
   };
 
+  const updateFabricInput = (fabricId, field, value) => {
+    setDraft(previous => ({
+      ...previous,
+      fabricCalculationOverrides: {
+        ...(previous.fabricCalculationOverrides || {}),
+        [fabricId]: {
+          ...(previous.fabricCalculationOverrides?.[fabricId] || {}),
+          [field]: value,
+        },
+      },
+    }));
+  };
+
   const toggleBeamSelection = (beamId, selected) => {
-    if (selected && selectedBeamQuality !== null) {
+    if (selected && selectedBeamRows.length) {
       const beam = beamRows.find(({ beam: row }) => String(row.beamId) === String(beamId))?.beam;
-      if (beam && getRecordScope(beam).quality !== selectedBeamQuality) {
-        addToast('Select beams with the same quality', 'error');
+      const beamScope = beam ? getRecordScope(beam) : null;
+      if (beamScope && (beamScope.quality !== selectedBeamQuality
+          || beamScope.sizingSetId !== selectedSizingSetId)) {
+        addToast('A reconciliation can include beams from only one set and quality', 'error');
         return;
       }
     }
@@ -446,7 +478,8 @@ export const ReconciliationReportView = () => {
         .filter(({ beam }) => nextBeamIds.includes(String(beam.beamId)))
         .map(({ beam }) => getRecordScope(beam));
       const allowedDispatches = weaverDispatches.filter(dispatch =>
-        scopes.some(scope => matchesQuality(dispatch, scope.quality))
+        scopes.some(scope => String(dispatch.sizingSet?.sizingSetId || '') === scope.sizingSetId
+          && matchesQuality(dispatch, scope.quality))
       );
       const allowedYarnKeys = new Set(allowedDispatches.flatMap(dispatch =>
         (dispatch.lines || []).map((line, index) =>
@@ -456,11 +489,16 @@ export const ReconciliationReportView = () => {
       const nextYarnRows = (previous.selectedYarnRows || []).filter(yarnKey => allowedYarnKeys.has(yarnKey));
       const nextDispatches = selectedDispatchesForYarnKeys(nextYarnRows);
       const allowedFabricIds = new Set(fabricIdsForSelectedDispatches(nextDispatches));
+      const nextBeamIdSet = new Set(nextBeamIds.map(String));
       return {
         ...previous,
         selectedBeamIds: nextBeamIds,
         selectedYarnRows: nextYarnRows,
         selectedFabricIds: (previous.selectedFabricIds || []).filter(id => allowedFabricIds.has(String(id))),
+        selectedWeavingReturnIds: (previous.selectedWeavingReturnIds || []).filter(id => {
+          const record = weavingReturns.find(row => String(row.yarnWeavingReturnId) === String(id));
+          return record && nextBeamIdSet.has(String(record.beamInwardId));
+        }),
       };
     });
   };
@@ -473,19 +511,30 @@ export const ReconciliationReportView = () => {
   };
 
   const openReport = report => {
-    setDraft({ ...emptyDraft(), ...report });
+    const reportBeamIds = (report.selectedBeamIds || []).map(String);
+    const returnIds = report.selectedWeavingReturnIds ?? weavingReturns
+      .filter(record => reportBeamIds.includes(String(record.beamInwardId)))
+      .map(record => String(record.yarnWeavingReturnId));
+    const openingSourceReportId = Object.prototype.hasOwnProperty.call(report, 'openingSourceReportId')
+      ? report.openingSourceReportId == null ? 'none' : String(report.openingSourceReportId)
+      : '';
+    setDraft({ ...emptyDraft(), ...report, openingSourceReportId, selectedWeavingReturnIds: returnIds });
     setViewingReport(report);
     setSelectionModal('');
     setCreating(false);
   };
 
-  const saveReport = event => {
+  const saveReport = async event => {
     event.preventDefault();
     if (!draft.reportNo.trim()) return addToast('Enter a reconciliation report number', 'error');
     if (!selectedWeaver) return addToast('Select a weaver', 'error');
     if (!selectedBeamRows.length) return addToast('Select at least one beam row', 'error');
     if (!selectedYarnRowList.length) return addToast('Select at least one yarn issue row from a selected beam set', 'error');
     if (!selectedFabricRows.length) return addToast('Select at least one fabric inward row from the selected set and quality', 'error');
+    if (!selectedSizingSetId) return addToast('Selected beams must belong to one sizing set', 'error');
+    if (consumptionRows.some(row => row.consumed == null || !Number.isFinite(row.consumed))) {
+      return addToast('Each selected fabric row needs valid Meter, Pick, Count, Reed Space, and Fold Percentage values', 'error');
+    }
     if (reports.some(report => normalize(report.reportNo) === normalize(draft.reportNo)
       && report.reportNo !== viewingReport?.reportNo)) {
       return addToast('That reconciliation report number already exists', 'error');
@@ -496,24 +545,58 @@ export const ReconciliationReportView = () => {
       selectedBeamIds: selectedBeamRows.map(({ beam }) => String(beam.beamId)),
       selectedYarnRows: selectedYarnRowList.map(row => row.key),
       selectedFabricIds: selectedFabricRows.map(record => String(record.fabricInwardId)),
+      selectedWeavingReturnIds: selectedWeavingReturnRows.map(record => String(record.yarnWeavingReturnId)),
+      openingSourceReportId: openingSourceReport?.id ?? null,
+      openingSourceReportNo: openingSourceReport?.reportNo ?? null,
+      fabricCalculationOverrides: Object.fromEntries(selectedFabricRows.map(record => {
+        const key = String(record.fabricInwardId);
+        return [key, {
+          foldPercent: getFabricInput(record, 'foldPercent', draft),
+          pick: getFabricInput(record, 'pick', draft),
+          actualCount: getFabricInput(record, 'actualCount', draft),
+          reedSpace: getFabricInput(record, 'reedSpace', draft),
+        }];
+      })),
+      selectedYarnSources: selectedYarnRowList.map(row => ({
+        dispatchId: row.dispatch.weftDispatchId,
+        lineId: row.line.weftDispatchLineId,
+      })),
+      foldPercentOverrides: Object.fromEntries(selectedFabricRows.map(record => {
+        const key = String(record.fabricInwardId);
+        return [key, getFabricInput(record, 'foldPercent', draft)];
+      })),
       reportNo: draft.reportNo.trim(),
       weaverName: selectedWeaver.partyName,
+      sizingSetId: Number(selectedSizingSetId),
+      sizingSetNo: selectedSizingSetNo,
       createdAt: viewingReport?.createdAt || new Date().toISOString(),
       summary: summaryRows,
     };
-    const next = viewingReport
-      ? reports.map(report => report.reportNo === viewingReport.reportNo ? saved : report)
-      : [saved, ...reports];
     try {
+      const persisted = viewingReport?.id
+        ? await api.yarnReconciliationReports.update(viewingReport.id, {
+          sizingSetId: Number(selectedSizingSetId),
+          reportNo: saved.reportNo,
+          weaverName: selectedWeaver.partyName,
+          reportData: saved,
+        })
+        : await api.yarnReconciliationReports.create({
+          sizingSetId: Number(selectedSizingSetId),
+          reportNo: saved.reportNo,
+          weaverName: selectedWeaver.partyName,
+          reportData: saved,
+        });
+      const next = viewingReport
+        ? reports.map(report => report.reportNo === viewingReport.reportNo ? persisted : report)
+        : [persisted, ...reports];
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setReports(next);
-      setDraft(saved);
-      setViewingReport(saved);
+      setDraft(persisted);
+      setViewingReport(persisted);
       setCreating(false);
       addToast('Reconciliation report saved', 'success');
     } catch (error) {
-      console.error('Could not save reconciliation report:', error);
-      addToast('Could not save reconciliation report in this browser', 'error');
+      addToast(error.message || 'Could not save reconciliation report', 'error');
     }
   };
 
@@ -546,6 +629,16 @@ export const ReconciliationReportView = () => {
         remark: returnForm.remark,
       });
       setWeavingReturns(previous => [savedReturn, ...previous]);
+      if ((creating || viewingReport)
+          && selectedBeamIds.includes(String(savedReturn.beamInwardId))) {
+        setDraft(previous => ({
+          ...previous,
+          selectedWeavingReturnIds: [...new Set([
+            ...(previous.selectedWeavingReturnIds || []),
+            String(savedReturn.yarnWeavingReturnId),
+          ])],
+        }));
+      }
       setReturnModalOpen(false);
       addToast('Yarn return from weaving saved', 'success');
     } catch (error) {
@@ -569,7 +662,6 @@ export const ReconciliationReportView = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-secondary" onClick={openWeavingReturn}><RotateCcw size={16} /> Yarn Return from Weaving</button>
                 <button type="button" className="btn btn-primary" onClick={openNew}><Plus size={16} /> New Reconciliation Report</button>
               </div>
             </div>
@@ -592,51 +684,6 @@ export const ReconciliationReportView = () => {
               </table>
             </div>
           </div>
-          <div className="section-card" style={{ marginTop: 16 }}>
-            <div className="section-card-header">
-              <h4 style={{ margin: 0 }}>Yarn Returns from Weaving</h4>
-              <span>{weavingReturns.length} saved return{weavingReturns.length === 1 ? '' : 's'}</span>
-            </div>
-            <div className="table-responsive">
-              <table className="data-table">
-                <thead><tr><th>Date</th><th>Weaver</th><th>Set No.</th><th>Beam No.</th><th>Yarn Count</th><th>Returned Weight (Kg)</th><th>Remark</th></tr></thead>
-                <tbody>{weavingReturns.length ? weavingReturns.map(record => {
-                  const beam = beams.find(row => String(row.beamId) === String(record.beamInwardId));
-                  return (
-                    <tr key={record.yarnWeavingReturnId}>
-                      <td>{formatDate(record.returnDate)}</td>
-                      <td>{record.weaverName}</td>
-                      <td>{beam?.sizingSet?.setNo || '-'}</td>
-                      <td>{beam?.beamNo || '-'}</td>
-                      <td>{record.yarnCount}</td>
-                      <td>{formatQty(record.weightKg)}</td>
-                      <td>{record.remark || '-'}</td>
-                    </tr>
-                  );
-                }) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>No yarn returns from weaving have been recorded.</td></tr>}</tbody>
-              </table>
-            </div>
-          </div>
-          {reports[0]?.summary?.length > 0 && (
-            <div className="section-card" style={{ marginTop: 16 }}>
-              <div className="section-card-header">
-                <h4 style={{ margin: 0 }}>Latest Summary: {reports[0].reportNo}</h4>
-                <span>{reports[0].weaverName}</span>
-              </div>
-              <div className="table-responsive">
-                <table className="data-table">
-                  <thead><tr><th>Yarn Name</th><th>Count</th><th>Opening Balance</th><th>Inward Qty (Kg)</th><th>Consumed Qty (Kg)</th><th>Return Weight</th><th>Balance</th></tr></thead>
-                  <tbody>{reports[0].summary.map((row, index) => (
-                    <tr key={`${row.yarnName}-${row.countNumber}-${index}`}>
-                      <td>{row.yarnName}</td><td>{row.countNumber ?? '-'}</td><td>—</td>
-                      <td>{formatQty(row.inwardQty)}</td><td>{row.consumedQty == null ? '—' : formatQty(row.consumedQty)}</td>
-                      <td>{row.returnedQty ? formatQty(row.returnedQty) : '—'}</td><td>—</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </>
       ) : (
         <form onSubmit={saveReport}>
@@ -647,7 +694,6 @@ export const ReconciliationReportView = () => {
                 <h3 style={{ margin: 0 }}>{viewingReport ? `Reconciliation Report ${viewingReport.reportNo}` : 'New Reconciliation Report'}</h3>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => openWeavingReturn(draft.weaverName)}><RotateCcw size={16} /> Yarn Return from Weaving</button>
                 <button type="button" className="btn btn-secondary" onClick={() => { setCreating(false); setViewingReport(null); }}><ArrowLeft size={16} /> Back to dashboard</button>
               </div>
             </div>
@@ -658,7 +704,7 @@ export const ReconciliationReportView = () => {
               </div>
               <div className="form-group">
                 <label>Weaver Name *</label>
-                <select className="form-control" value={selectedWeaver?.partyName || ''} onChange={event => { setSelectionModal(''); setDraft(previous => ({ ...previous, weaverName: event.target.value, selectedBeamIds: [], selectedYarnRows: [], selectedFabricIds: [], calculatedCountOverrides: {} })); }} required>
+                <select className="form-control" value={selectedWeaver?.partyName || ''} onChange={event => { setSelectionModal(''); setDraft(previous => ({ ...previous, weaverName: event.target.value, selectedBeamIds: [], selectedYarnRows: [], selectedFabricIds: [], selectedWeavingReturnIds: [], calculatedCountOverrides: {}, foldPercentOverrides: {}, fabricCalculationOverrides: {} })); }} required>
                   <option value="">Select weaver</option>
                   {weavers.map(party => <option key={party.partyId} value={party.partyName}>{party.partyName}</option>)}
                 </select>
@@ -712,18 +758,83 @@ export const ReconciliationReportView = () => {
 
               <div className="section-card" style={{ marginTop: 16 }}>
                 <div className="section-card-header">
+                  <div><h4 style={{ margin: 0 }}>Yarn Return from Weaving</h4><span>{selectedWeavingReturnRows.length} selected return rows</span></div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="btn btn-secondary" disabled={!selectedBeamRows.length} onClick={() => setSelectionModal('return')}>Select Yarn Return</button>
+                    <button type="button" className="btn btn-secondary" disabled={!selectedBeamRows.length} onClick={() => openWeavingReturn(draft.weaverName)}><RotateCcw size={16} /> Add Yarn Return</button>
+                  </div>
+                </div>
+                <div className="table-responsive">
+                  <table className="data-table">
+                    <thead><tr><th>Date</th><th>Set No.</th><th>Beam No.</th><th>Yarn Count</th><th>Returned Weight (Kg)</th><th>Remark</th></tr></thead>
+                    <tbody>{selectedWeavingReturnRows.length ? selectedWeavingReturnRows.map(record => {
+                      const beam = beams.find(row => String(row.beamId) === String(record.beamInwardId));
+                      return (
+                        <tr key={record.yarnWeavingReturnId}>
+                          <td>{formatDate(record.returnDate)}</td>
+                          <td>{beam?.sizingSet?.setNo || '-'}</td>
+                          <td>{beam?.beamNo || '-'}</td>
+                          <td>{record.yarnCount}</td>
+                          <td>{formatQty(record.weightKg)}</td>
+                          <td>{record.remark || '-'}</td>
+                        </tr>
+                      );
+                    }) : <tr><td colSpan="6" style={{ textAlign: 'center', padding: 24 }}>Select yarn return rows for this report.</td></tr>}</tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="section-card" style={{ marginTop: 16 }}>
+                <div className="section-card-header">
                   <div><h4 style={{ margin: 0 }}>Fabric Inward from Weaving</h4><span>{selectedFabricRows.length} selected inward slips</span></div>
                   <button type="button" className="btn btn-secondary" disabled={!selectedYarnRowList.length} onClick={() => setSelectionModal('fabric')}>Select Fabric</button>
                 </div>
                 <div className="table-responsive">
                   <table className="data-table">
-                    <thead><tr><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Fold</th><th>Total Taga</th><th>Total Meter</th></tr></thead>
-                    <tbody>{selectedFabricRows.length ? selectedFabricRows.map(record => (
-                      <tr key={record.fabricInwardId}>
-                        <td>{record.challanNo || '-'}</td><td>{formatDate(record.inwardDate)}</td><td>{record.setNo || record.sizingSet?.setNo || '-'}</td><td>{record.quality || record.sizingSet?.quality || '-'}</td>
-                        <td>{record.fold ?? '-'}</td><td>{record.taga ?? '-'}</td><td>{formatQty(record.meter)} m</td>
-                      </tr>
-                    )) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>Select fabric inward rows for this report.</td></tr>}</tbody>
+                    <thead><tr><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Meter</th><th>Fold (%)</th><th>Fold Meter</th><th>Pick</th><th>Count</th><th>Reed Space</th><th>Used Yarn (Kg)</th></tr></thead>
+                    <tbody>{selectedFabricRows.length ? selectedFabricRows.map(record => {
+                      const key = String(record.fabricInwardId);
+                      const foldPercent = getFoldPercent(record, draft);
+                      const foldMeter = Number(record.meter || 0) * foldPercent / 100;
+                      const consumption = consumptionRows.find(row => row.fabricId === String(record.fabricInwardId));
+                      return (
+                        <tr key={record.fabricInwardId}>
+                          <td>{record.challanNo || '-'}</td><td>{formatDate(record.inwardDate)}</td><td>{record.setNo || record.sizingSet?.setNo || '-'}</td><td>{record.quality || record.sizingSet?.quality || '-'}</td>
+                          <td>{formatQty(record.meter)}</td>
+                          <td>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.001"
+                              className="form-control"
+                              value={getFabricInput(record, 'foldPercent', draft)}
+                              onChange={event => updateFabricInput(key, 'foldPercent', event.target.value)}
+                              aria-label={`Fold percentage for challan ${record.challanNo || record.fabricInwardId}`}
+                            />
+                          </td>
+                          <td>{formatQty(foldMeter)} m</td>
+                          <td>
+                            <input type="number" min="0.001" step="0.001" className="form-control"
+                              value={getFabricInput(record, 'pick', draft)}
+                              onChange={event => updateFabricInput(key, 'pick', event.target.value)}
+                              aria-label={`Pick for challan ${record.challanNo || record.fabricInwardId}`} />
+                          </td>
+                          <td>
+                            <input type="number" min="0.001" step="0.001" className="form-control"
+                              value={getFabricInput(record, 'actualCount', draft)}
+                              onChange={event => updateFabricInput(key, 'actualCount', event.target.value)}
+                              aria-label={`Count for challan ${record.challanNo || record.fabricInwardId}`} />
+                          </td>
+                          <td>
+                            <input type="number" min="0.001" step="0.001" className="form-control"
+                              value={getFabricInput(record, 'reedSpace', draft)}
+                              onChange={event => updateFabricInput(key, 'reedSpace', event.target.value)}
+                              aria-label={`Reed space for challan ${record.challanNo || record.fabricInwardId}`} />
+                          </td>
+                          <td>{consumption?.consumed == null ? 'Check inputs' : formatQty(consumption.consumed)}</td>
+                        </tr>
+                      );
+                    }) : <tr><td colSpan="11" style={{ textAlign: 'center', padding: 24 }}>Select fabric inward rows for this report.</td></tr>}</tbody>
                   </table>
                 </div>
               </div>
@@ -732,29 +843,64 @@ export const ReconciliationReportView = () => {
                 <div className="section-card-header"><h4 style={{ margin: 0 }}>Yarn Consumption from Fabric</h4><span>Calculated for selected fabric slips</span></div>
                 <div className="table-responsive">
                   <table className="data-table">
-                    <thead><tr><th>Quality</th><th>Taga</th><th>Meter</th><th>Yarn Name</th><th>Count</th><th>Consumed (Kg)</th></tr></thead>
+                    <thead><tr><th>Quality</th><th>Fabric Row</th><th>Count Number</th><th>Fold Meter</th><th>Weft Consumption</th><th>Yarn Name</th><th>Used Yarn (Kg)</th></tr></thead>
                     <tbody>{selectedConsumptionRows.length ? selectedConsumptionRows.map(row => (
                       <tr key={row.key}>
-                        <td>{row.quality}</td><td>{row.taga ?? '-'}</td><td>{formatQty(row.meter)}</td>
-                        <td>{row.yarnName}</td><td>{row.count ?? '-'}</td><td>{row.consumed == null ? '-' : formatQty(row.consumed)}</td>
+                        <td>{row.quality}</td><td>{row.fabricId}</td><td>{row.actualCount || '-'}</td>
+                        <td>{row.foldMeter == null ? '-' : formatQty(row.foldMeter)}</td>
+                        <td>{row.weftConsumption == null ? '-' : Number(row.weftConsumption).toFixed(6)}</td>
+                        <td>{row.yarnName}</td><td>{row.consumed == null ? 'Check inputs' : formatQty(row.consumed)}</td>
                       </tr>
-                    )) : <tr><td colSpan="6" style={{ textAlign: 'center', padding: 24 }}>Select fabric slips to view yarn consumption.</td></tr>}</tbody>
+                    )) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>Select fabric slips to view yarn consumption.</td></tr>}</tbody>
                   </table>
                 </div>
               </div>
 
               <div className="section-card" style={{ marginTop: 16 }}>
-                <div className="section-card-header"><h4 style={{ margin: 0 }}>Yarn Reconciliation Summary</h4><span>Values unavailable in existing records are shown as —</span></div>
+                <div className="section-card-header"><h4 style={{ margin: 0 }}>Yarn Reconciliation Summary · {selectedSizingSetNo || 'Selected set'}</h4><span>Opening balance carries forward for this set only</span></div>
+                <div className="form-group" style={{ margin: '16px 16px 0', maxWidth: 560 }}>
+                  <label htmlFor="opening-yarn-source">Opening yarn source</label>
+                  <select
+                    id="opening-yarn-source"
+                    className="form-control"
+                    value={draft.openingSourceReportId === 'none'
+                      || (viewingReport && draft.openingSourceReportId === null)
+                      ? 'none'
+                      : openingSourceReport?.id == null ? 'none' : String(openingSourceReport.id)}
+                    disabled={!selectedSizingSetId}
+                    onChange={event => setDraft(previous => ({
+                      ...previous,
+                      openingSourceReportId: event.target.value,
+                    }))}
+                  >
+                    <option value="none">No previous balance (0.000 kg)</option>
+                    {previousSetReports.map(report => (
+                      <option key={report.id} value={String(report.id)}>
+                        {report.reportNo} · {formatDate(report.createdAt)} · Remaining {formatQty(report.remainingYarnKg)} kg
+                      </option>
+                    ))}
+                  </select>
+                  <small style={{ color: 'var(--text-muted)' }}>
+                    Choose a saved reconciliation for {selectedSizingSetNo || 'this sizing set'} or start at zero.
+                  </small>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, padding: 16 }}>
+                  <div><strong>Opening Yarn</strong><div>{formatQty(openingYarnKg)} kg</div></div>
+                  <div><strong>Inward Yarn</strong><div>{formatQty(selectedInwardYarnKg)} kg</div></div>
+                  <div><strong>Used Yarn</strong><div>{formatQty(selectedUsedYarnKg)} kg</div></div>
+                  <div><strong>Remaining Yarn</strong><div>{formatQty(remainingYarnKg)} kg</div></div>
+                </div>
                 <div className="table-responsive">
                   <table className="data-table">
-                    <thead><tr><th>Yarn Name</th><th>Count</th><th>Opening Balance</th><th>Inward Qty (Kg)</th><th>Consumed Qty (Kg)</th><th>Return Weight</th><th>Balance</th></tr></thead>
+                    <thead><tr><th>Yarn Name</th><th>Inward Yarn (Kg)</th><th>Returned Yarn (Kg)</th><th>Used Yarn (Kg)</th></tr></thead>
                     <tbody>{summaryRows.length ? summaryRows.map((row, index) => (
                       <tr key={`${row.yarnName}-${row.countNumber}-${index}`}>
-                        <td>{row.yarnName}</td><td>{row.countNumber ?? '-'}</td><td>—</td>
-                        <td>{formatQty(row.inwardQty)}</td><td>{row.consumedQty == null ? '—' : formatQty(row.consumedQty)}</td>
-                        <td>{row.returnedQty ? formatQty(row.returnedQty) : '—'}</td><td>—</td>
+                        <td>{row.yarnName}</td>
+                        <td>{formatQty(row.inwardQty)}</td>
+                        <td>{formatQty(row.returnedQty || 0)}</td>
+                        <td>{row.consumptionUnknown ? 'Check inputs' : formatQty(row.consumedQty)}</td>
                       </tr>
-                    )) : <tr><td colSpan="7" style={{ textAlign: 'center', padding: 24 }}>Select yarn and fabric rows to build the summary.</td></tr>}</tbody>
+                    )) : <tr><td colSpan="4" style={{ textAlign: 'center', padding: 24 }}>Select yarn and fabric rows to build the summary.</td></tr>}</tbody>
                   </table>
                 </div>
               </div>
@@ -768,7 +914,7 @@ export const ReconciliationReportView = () => {
       <Modal
         isOpen={Boolean(selectionModal)}
         onClose={() => setSelectionModal('')}
-        title={`${selectionModal === 'beam' ? 'Select Beam' : selectionModal === 'yarn' ? 'Select Yarn Issue' : 'Select Fabric Inward'}${draft.weaverName ? ` — ${draft.weaverName}` : ''}`}
+        title={`${selectionModal === 'beam' ? 'Select Beam' : selectionModal === 'yarn' ? 'Select Yarn Issue' : selectionModal === 'return' ? 'Select Yarn Return' : 'Select Fabric Inward'}${draft.weaverName ? ` — ${draft.weaverName}` : ''}`}
         size="lg"
       >
         <div className="table-responsive">
@@ -806,26 +952,63 @@ export const ReconciliationReportView = () => {
           ) : selectionModal === 'yarn' ? (
             <table className="data-table">
               <thead><tr><th>Select</th><th>Internal Gatepass No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Yarn Name</th><th>Count (Decimal)</th><th>Calculated Count</th><th>Bags</th><th>Cones</th><th>Issued Kg</th></tr></thead>
-              <tbody>{yarnRows.length ? yarnRows.map(row => (
+              <tbody>{yarnRows.length ? yarnRows.map(row => {
+                const alreadyUsed = yarnRowsUsedByOtherReports.has(row.key) && !selectedYarnKeys.has(row.key);
+                return (
                 <tr key={row.key}>
-                  <td><input type="checkbox" checked={selectedYarnKeys.has(row.key)} onChange={event => toggleSelection(row.key, event.target.checked, 'selectedYarnRows')} aria-label={`Select yarn issue row ${row.key}`} /></td>
+                  <td title={alreadyUsed ? 'This yarn issue is already included in another saved reconciliation report.' : undefined}>
+                    <SelectionButton
+                      selected={selectedYarnKeys.has(row.key)}
+                      disabled={alreadyUsed}
+                      onClick={() => toggleSelection(row.key, !selectedYarnKeys.has(row.key), 'selectedYarnRows')}
+                      ariaLabel={`Select yarn issue row ${row.key}${alreadyUsed ? ', already used in another reconciliation report' : ''}`}
+                      title={alreadyUsed ? 'This yarn issue is already included in another saved reconciliation report.' : undefined}
+                    />
+                    {alreadyUsed && <small style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.7rem' }}>Already used</small>}
+                  </td>
                   <td>{row.dispatch.internalGatepassNo || '-'}</td><td>{formatDate(row.dispatch.dispatchDate)}</td><td>{row.setNo}</td><td>{row.quality}</td><td>{row.yarnName}</td>
                   <td>{row.countNumber ?? '-'}</td>
                   <td><input type="text" className="form-control" value={row.calculatedCount} onChange={event => updateDraftOverride('calculatedCountOverrides', row.key, event.target.value)} aria-label={`Calculated count for ${row.yarnName}`} /></td>
                   <td>{formatQty(row.line.issuedBags)}</td><td>{formatQty(row.line.issuedPackages)}</td><td>{formatQty(row.line.grossWeightKg)}</td>
                 </tr>
-              )) : <tr><td colSpan="11" style={{ textAlign: 'center', padding: 24 }}>Select a beam first. No yarn issue rows are available for the selected quality.</td></tr>}</tbody>
+              )}) : <tr><td colSpan="11" style={{ textAlign: 'center', padding: 24 }}>Select a beam first. No yarn issue rows are available for the selected set and quality.</td></tr>}</tbody>
+            </table>
+          ) : selectionModal === 'return' ? (
+            <table className="data-table">
+              <thead><tr><th>Select</th><th>Date</th><th>Weaver</th><th>Set No.</th><th>Beam No.</th><th>Yarn Count</th><th>Returned Weight (Kg)</th><th>Remark</th></tr></thead>
+              <tbody>{eligibleWeavingReturns.length ? eligibleWeavingReturns.map(record => {
+                const selected = selectedWeavingReturnIdSet.has(String(record.yarnWeavingReturnId));
+                const beam = beams.find(row => String(row.beamId) === String(record.beamInwardId));
+                return (
+                  <tr key={record.yarnWeavingReturnId}>
+                    <td><SelectionButton selected={selected} onClick={() => toggleSelection(String(record.yarnWeavingReturnId), !selected, 'selectedWeavingReturnIds')} ariaLabel={`Select yarn return ${record.yarnWeavingReturnId}`} /></td>
+                    <td>{formatDate(record.returnDate)}</td>
+                    <td>{record.weaverName}</td>
+                    <td>{beam?.sizingSet?.setNo || '-'}</td>
+                    <td>{beam?.beamNo || '-'}</td>
+                    <td>{record.yarnCount}</td>
+                    <td>{formatQty(record.weightKg)}</td>
+                    <td>{record.remark || '-'}</td>
+                  </tr>
+                );
+              }) : <tr><td colSpan="8" style={{ textAlign: 'center', padding: 24 }}>No yarn returns are recorded for the selected beam rows.</td></tr>}</tbody>
             </table>
           ) : selectionModal === 'fabric' ? (
             <table className="data-table">
-              <thead><tr><th>Select</th><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Fold</th><th>Total Taga</th><th>Total Meter</th></tr></thead>
+                <thead><tr><th>Select</th><th>Challan No.</th><th>Date</th><th>Set No.</th><th>Quality</th><th>Meter</th><th>Fold (%)</th><th>Fold Meter</th><th>Pick</th><th>Count</th><th>Reed Space</th></tr></thead>
               <tbody>{eligibleFabricRecords.length ? eligibleFabricRecords.map(record => (
                 <tr key={record.fabricInwardId}>
-                  <td><input type="checkbox" checked={selectedFabricKeySet.has(String(record.fabricInwardId))} onChange={event => toggleSelection(String(record.fabricInwardId), event.target.checked, 'selectedFabricIds')} aria-label={`Select fabric inward ${record.challanNo}`} /></td>
+                  <td><SelectionButton selected={selectedFabricKeySet.has(String(record.fabricInwardId))} onClick={() => toggleSelection(String(record.fabricInwardId), !selectedFabricKeySet.has(String(record.fabricInwardId)), 'selectedFabricIds')} ariaLabel={`Select fabric inward ${record.challanNo}`} /></td>
                   <td>{record.challanNo || '-'}</td><td>{formatDate(record.inwardDate)}</td><td>{record.setNo || record.sizingSet?.setNo || '-'}</td>
-                  <td>{record.quality || record.sizingSet?.quality || '-'}</td><td>{record.fold ?? '-'}</td><td>{record.taga ?? '-'}</td><td>{formatQty(record.meter)} m</td>
+                  <td>{record.quality || record.sizingSet?.quality || '-'}</td>
+                  <td>{formatQty(record.meter)}</td>
+                  <td>{getFoldPercent(record, draft)}</td>
+                  <td>{formatQty(Number(record.meter || 0) * getFoldPercent(record, draft) / 100)} m</td>
+                  <td>{getFabricInput(record, 'pick', draft) || '-'}</td>
+                  <td>{getFabricInput(record, 'actualCount', draft) || '-'}</td>
+                  <td>{getFabricInput(record, 'reedSpace', draft) || '-'}</td>
                 </tr>
-              )) : <tr><td colSpan="8" style={{ textAlign: 'center', padding: 24 }}>Select a beam and yarn issue first. No fabric inward rows match the selected quality.</td></tr>}</tbody>
+              )) : <tr><td colSpan="11" style={{ textAlign: 'center', padding: 24 }}>Select a beam and yarn issue first. No fabric inward rows match the selected set and quality.</td></tr>}</tbody>
             </table>
           ) : null}
         </div>
@@ -848,6 +1031,7 @@ export const ReconciliationReportView = () => {
               <select
                 className="form-control"
                 value={returnForm.weaverName}
+                disabled
                 onChange={event => setReturnForm(previous => ({
                   ...previous,
                   weaverName: event.target.value,

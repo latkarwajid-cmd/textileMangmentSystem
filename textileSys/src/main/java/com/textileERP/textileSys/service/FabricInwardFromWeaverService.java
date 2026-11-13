@@ -145,6 +145,9 @@ public class FabricInwardFromWeaverService {
         if (request.getFold() != null && request.getFold().signum() < 0) {
             throw new IllegalArgumentException("Fold must be zero or greater");
         }
+        if (request.getPick() != null) validateRequiredPositive(request.getPick(), "Pick");
+        if (request.getActualCount() != null) validateRequiredPositive(request.getActualCount(), "Count");
+        if (request.getReedSpace() != null) validateRequiredPositive(request.getReedSpace(), "Reed space");
 
         record.setSizingSet(sizingSet);
         record.setWeftDispatchId(null);
@@ -159,13 +162,15 @@ public class FabricInwardFromWeaverService {
         record.setTaga(request.getTaga() == null ? null : request.getTaga().trim());
         record.setMeter(request.getMeter());
         record.setWeight(request.getWeight());
-        record.setFold(request.getFold());
+        if (request.getFold() != null) record.setFold(request.getFold());
         BigDecimal weightGramPerMeter = request.getWeight() == null
                 ? null
                 : request.getWeight().multiply(BigDecimal.valueOf(1000))
                         .divide(request.getMeter(), 3, RoundingMode.HALF_UP);
         record.setWeightGramPerMeter(weightGramPerMeter);
-        record.setPick(request.getPick());
+        if (request.getPick() != null) record.setPick(request.getPick());
+        if (request.getActualCount() != null) record.setActualCount(request.getActualCount());
+        if (request.getReedSpace() != null) record.setReedSpace(request.getReedSpace());
         List<FabricInwardTagaRow> tagaRows = new ArrayList<>();
         if (request.getTagaRows() != null) {
             for (FabricInwardFromWeaverDto.TagaRow row : request.getTagaRows()) {
@@ -184,11 +189,18 @@ public class FabricInwardFromWeaverService {
                 detail.setLNo(row.getLNo() == null ? null : row.getLNo().trim());
                 tagaRows.add(detail);
             }
+
         }
         if (record.getTagaRows() == null) record.setTagaRows(new ArrayList<>());
         record.getTagaRows().clear();
         record.getTagaRows().addAll(tagaRows);
         return repository.save(record);
+    }
+
+    private void validateRequiredPositive(BigDecimal value, String label) {
+        if (value == null || value.signum() <= 0) {
+            throw new IllegalArgumentException(label + " must be greater than zero");
+        }
     }
 
     private String getWeaverName(String storedAt) {

@@ -11,6 +11,7 @@ import { FabricOrdersView } from './views/FabricOrdersView';
 import { TickitsView } from './views/TickitsView';
 import { YarnCountsView } from './views/YarnCountsView';
 import { YarnInwardView } from './views/YarnInwardView';
+import { YarnBookingView } from './views/YarnBookingView';
 import { SizingYarnInwardView } from './views/SizingYarnInwardView';
 import { SizingSetsView } from './views/SizingSetsView';
 import { YarnOutDyeingView } from './views/YarnOutDyeingView';
@@ -57,6 +58,7 @@ const MainContent = ({ onLogout }) => {
     ['sizing-sets', <SizingSetsView />],
     ['beam-inward', <BeamInwardView />],
     ['yarn-inward', <YarnInwardView />],
+    ['yarn-booking', <YarnBookingView key="yarn-booking" />],
     ['yarn-out-dyeing', <YarnOutDyeingView />],
     ['yarn-receive-dyeing', <YarnReceiveDyeingView />],
     ['sizing-yarn-inward', <SizingYarnInwardView />],

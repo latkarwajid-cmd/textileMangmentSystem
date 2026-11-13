@@ -27,5 +27,7 @@ public interface FabricOrderRepository extends JpaRepository<FabricOrder, Long> 
 
     List<FabricOrder> findByPartyPartyId(Long partyId);
 
+    List<FabricOrder> findBySourceOpenOrderId(Long sourceOpenOrderId);
+
     List<FabricOrder> findByStatusIgnoreCase(String status);
 }

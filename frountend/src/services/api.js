@@ -86,6 +86,7 @@ export const api = {
     getByStatus: (status) => request(`/api/fabric-orders/status/${status}`),
     create: (data) => request('/api/fabric-orders', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/api/fabric-orders/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    convertOpenOrder: (id, data) => request(`/api/fabric-orders/${id}/convert-open-order`, { method: 'POST', body: JSON.stringify(data) }),
     delete: (id) => request(`/api/fabric-orders/${id}`, { method: 'DELETE' }),
   },
 
@@ -132,6 +133,14 @@ export const api = {
     create: (data) => request('/api/yarn-inward', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/api/yarn-inward/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id) => request(`/api/yarn-inward/${id}`, { method: 'DELETE' }),
+  },
+
+  yarnBookings: {
+    getAll: () => request('/api/yarn-bookings'),
+    getById: (id) => request(`/api/yarn-bookings/${id}`),
+    create: (data) => request('/api/yarn-bookings', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/yarn-bookings/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id) => request(`/api/yarn-bookings/${id}`, { method: 'DELETE' }),
   },
 
   reports: {
@@ -230,6 +239,12 @@ export const api = {
   yarnWeavingReturns: {
     getAll: () => request('/api/yarn-weaving-returns'),
     create: data => request('/api/yarn-weaving-returns', { method: 'POST', body: JSON.stringify(data) }),
+  },
+
+  yarnReconciliationReports: {
+    getAll: () => request('/api/yarn-reconciliation-reports'),
+    create: data => request('/api/yarn-reconciliation-reports', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/yarn-reconciliation-reports/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   },
 
   fabricProcessingIssues: {

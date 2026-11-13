@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -48,6 +49,8 @@ class FabricInwardFromWeaverServiceTest {
         assertEquals("SET-010", saved.getSetNo());
         assertEquals("kalawant", saved.getWeaverName());
         assertEquals(new BigDecimal("200.000"), saved.getWeightGramPerMeter());
+        assertNull(saved.getPick());
+        assertNull(saved.getFold());
     }
 
     @Test
@@ -83,12 +86,42 @@ class FabricInwardFromWeaverServiceTest {
         FabricInwardFromWeaverDto request = request(10L, "KALAWANT", "26");
         request.setBeamInwardId(100L);
         request.setPick(new BigDecimal("36"));
+        request.setActualCount(new BigDecimal("20"));
+        request.setReedSpace(new BigDecimal("80"));
         request.setFold(new BigDecimal("2.5"));
         FabricInwardFromWeaver saved = service(inwardRepository, sizingSetRepository, beamRepository).create(request);
 
         assertEquals(new BigDecimal("26"), saved.getMeter());
         assertEquals(100L, saved.getBeamInwardId());
         assertEquals(new BigDecimal("36"), saved.getPick());
+        assertEquals(new BigDecimal("2.5"), saved.getFold());
+    }
+
+    @Test
+    void update_shouldPreserveLegacyCalculationFieldsWhenOmitted() {
+        SizingSet selectedSet = sizingSet(10L, "SET-010");
+        BeamInward selectedBeam = beam(100L, selectedSet, "Beam 1", "3000");
+        FabricInwardFromWeaver existing = inward(200L, selectedSet, "KALAWANT", "10");
+        existing.setPick(new BigDecimal("36"));
+        existing.setActualCount(new BigDecimal("20"));
+        existing.setReedSpace(new BigDecimal("80"));
+        existing.setFold(new BigDecimal("2.5"));
+
+        FabricInwardFromWeaverRepository inwardRepository = mock(FabricInwardFromWeaverRepository.class);
+        SizingSetRepository sizingSetRepository = mock(SizingSetRepository.class);
+        BeamInwardRepository beamRepository = mock(BeamInwardRepository.class);
+        when(sizingSetRepository.findById(10L)).thenReturn(Optional.of(selectedSet));
+        when(beamRepository.findAll()).thenReturn(List.of(selectedBeam));
+        when(inwardRepository.findById(200L)).thenReturn(Optional.of(existing));
+        when(inwardRepository.save(any(FabricInwardFromWeaver.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        FabricInwardFromWeaver saved = service(inwardRepository, sizingSetRepository, beamRepository)
+                .update(200L, request(10L, "KALAWANT", "12"));
+
+        assertEquals(new BigDecimal("36"), saved.getPick());
+        assertEquals(new BigDecimal("20"), saved.getActualCount());
+        assertEquals(new BigDecimal("80"), saved.getReedSpace());
         assertEquals(new BigDecimal("2.5"), saved.getFold());
     }
 

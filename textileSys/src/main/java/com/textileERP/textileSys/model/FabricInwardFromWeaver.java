@@ -76,6 +76,12 @@ public class FabricInwardFromWeaver {
     @Column(name = "pick", precision = 14, scale = 3)
     private BigDecimal pick;
 
+    @Column(name = "actual_count", precision = 14, scale = 3)
+    private BigDecimal actualCount;
+
+    @Column(name = "reed_space", precision = 14, scale = 3)
+    private BigDecimal reedSpace;
+
     @Column(name = "archived")
     private Boolean archived = false;
 

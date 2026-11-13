@@ -2,6 +2,7 @@ package com.textileERP.textileSys.service;
 
 import com.textileERP.textileSys.dto.FabricOrderDto;
 import com.textileERP.textileSys.dto.OrderDetailsDto;
+import com.textileERP.textileSys.dto.OpenFabricOrderConversionDto;
 import com.textileERP.textileSys.model.FabricOrder;
 import com.textileERP.textileSys.model.Parties;
 import com.textileERP.textileSys.model.RewindingIssue;
@@ -27,7 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class FabricOrderService {
@@ -200,16 +204,31 @@ public class FabricOrderService {
     @Transactional
     public FabricOrder updateOrder(Long id, FabricOrderDto request) {
         FabricOrder order = getOrderById(id);
-
-        String requestedOrderNo = request.getOrderNo();
         if (Boolean.TRUE.equals(order.getOpenOrder()) && request.getPartyId() != null) {
-            if (requestedOrderNo == null || requestedOrderNo.isBlank()
-                    || requestedOrderNo.equalsIgnoreCase(order.getOrderNo())) {
-                throw new RuntimeException("Enter the customer's order number before assigning this open order");
+            throw new IllegalArgumentException("Use the open-order conversion workflow to assign customer orders");
+        }
+        if (Boolean.TRUE.equals(order.getOpenOrder()) && request.getOrderedMeters() != null) {
+            BigDecimal allocatedMeters = getActiveAllocatedMeters(order);
+            if (request.getOrderedMeters().compareTo(allocatedMeters) < 0) {
+                throw new IllegalArgumentException("Open order meters cannot be less than the quantity already allocated");
             }
-            order.setOriginalOpenOrderNo(order.getOrderNo());
+        }
+        if (order.getSourceOpenOrderId() != null && request.getOrderedMeters() != null) {
+            BigDecimal otherAllocatedMeters = fabricOrderRepository
+                    .findBySourceOpenOrderId(order.getSourceOpenOrderId()).stream()
+                    .filter(converted -> !Boolean.TRUE.equals(converted.getArchived()))
+                    .filter(converted -> !converted.getOrderId().equals(id))
+                    .map(FabricOrder::getOrderedMeters)
+                    .filter(java.util.Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal allocationTotal = otherAllocatedMeters.add(request.getOrderedMeters());
+            if (request.getOrderedMeters().compareTo(BigDecimal.ZERO) <= 0
+                    || allocationTotal.compareTo(getOrderById(order.getSourceOpenOrderId()).getOrderedMeters()) > 0) {
+                throw new IllegalArgumentException("Converted order meters must be positive and within the remaining open order quantity");
+            }
         }
 
+        String requestedOrderNo = request.getOrderNo();
         if (fabricOrderRepository.findActiveByOrderNoIgnoreCase(requestedOrderNo)
                 .filter(existing -> !existing.getOrderId().equals(id))
                 .isPresent()) {
@@ -247,7 +266,130 @@ public class FabricOrderService {
 
         FabricOrder savedOrder = fabricOrderRepository.save(order);
         synchronizeRelatedQuality(savedOrder.getOrderId(), savedOrder.getQuality());
+        if (savedOrder.getSourceOpenOrderId() != null) {
+            refreshOpenOrderConversionStatus(getOrderById(savedOrder.getSourceOpenOrderId()));
+        } else if (Boolean.TRUE.equals(savedOrder.getOpenOrder())
+                && !fabricOrderRepository.findBySourceOpenOrderId(savedOrder.getOrderId()).isEmpty()) {
+            refreshOpenOrderConversionStatus(savedOrder);
+        }
         return savedOrder;
+    }
+
+    @Transactional
+    public List<FabricOrder> convertOpenOrder(Long id, OpenFabricOrderConversionDto request) {
+        FabricOrder source = getOrderById(id);
+        if (Boolean.TRUE.equals(source.getArchived())) {
+            throw new IllegalArgumentException("An archived open order cannot be converted");
+        }
+        if (!Boolean.TRUE.equals(source.getOpenOrder())) {
+            throw new IllegalArgumentException("Only an open fabric order can be converted");
+        }
+        if (request.getAllocations() == null || request.getAllocations().isEmpty()) {
+            throw new IllegalArgumentException("Add at least one customer order allocation");
+        }
+
+        BigDecimal openMeters = source.getOrderedMeters();
+        if (openMeters == null || openMeters.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("The open order must have ordered meters before conversion");
+        }
+        List<FabricOrder> existingConversions = fabricOrderRepository.findBySourceOpenOrderId(id);
+        BigDecimal alreadyAllocated = getActiveAllocatedMeters(existingConversions);
+        BigDecimal remainingMeters = openMeters.subtract(alreadyAllocated);
+        if (remainingMeters.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("This open order has no unallocated meters remaining");
+        }
+
+        Set<String> requestedNumbers = new HashSet<>();
+        BigDecimal requestedMeters = BigDecimal.ZERO;
+        for (OpenFabricOrderConversionDto.Allocation allocation : request.getAllocations()) {
+            String orderNo = allocation.getOrderNo() == null ? "" : allocation.getOrderNo().trim();
+            if (orderNo.isBlank()) {
+                throw new IllegalArgumentException("Customer order number is required for every allocation");
+            }
+            if (orderNo.length() > 50) {
+                throw new IllegalArgumentException("Customer order number cannot exceed 50 characters");
+            }
+            if (!requestedNumbers.add(orderNo.toLowerCase(Locale.ROOT))
+                    || fabricOrderRepository.existsActiveByOrderNoIgnoreCase(orderNo)) {
+                throw new IllegalArgumentException("Fabric order already exists with order no: " + orderNo);
+            }
+            if (allocation.getPartyId() == null) {
+                throw new IllegalArgumentException("Customer party is required for every allocation");
+            }
+            if (allocation.getOrderedMeters() == null
+                    || allocation.getOrderedMeters().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Allocated meters must be greater than zero");
+            }
+            requestedMeters = requestedMeters.add(allocation.getOrderedMeters());
+        }
+        if (requestedMeters.compareTo(remainingMeters) > 0) {
+            throw new IllegalArgumentException("Allocated meters exceed the remaining open order quantity of "
+                    + remainingMeters.stripTrailingZeros().toPlainString() + " m");
+        }
+
+        java.util.Map<Long, Parties> allocationParties = new java.util.HashMap<>();
+        request.getAllocations().forEach(allocation -> allocationParties.computeIfAbsent(
+                allocation.getPartyId(),
+                partyId -> partiesRepository.findById(partyId)
+                        .orElseThrow(() -> new IllegalArgumentException("Customer party not found with id: " + partyId))));
+
+        LocalDate orderDate = request.getOrderDate() == null ? LocalDate.now() : request.getOrderDate();
+        List<FabricOrder> convertedOrders = request.getAllocations().stream().map(allocation -> {
+            FabricOrder converted = new FabricOrder();
+            converted.setOrderNo(allocation.getOrderNo().trim());
+            converted.setOrderDate(orderDate);
+            converted.setParty(allocationParties.get(allocation.getPartyId()));
+            converted.setOpenOrder(false);
+            converted.setOriginalOpenOrderNo(source.getOrderNo());
+            converted.setSourceOpenOrderId(source.getOrderId());
+            converted.setCount(source.getCount());
+            converted.setTickit(source.getTickit());
+            converted.setSupplier(source.getSupplier());
+            converted.setQuality(source.getQuality());
+            converted.setLasa(source.getLasa());
+            converted.setRate(source.getRate());
+            converted.setOrderedMeters(allocation.getOrderedMeters());
+            converted.setDispatchedMeters(BigDecimal.ZERO);
+            converted.setStatus("OPEN");
+            converted.setComplete(false);
+            return fabricOrderRepository.save(converted);
+        }).toList();
+
+        BigDecimal totalAllocated = alreadyAllocated.add(requestedMeters);
+        source.setStatus(totalAllocated.compareTo(openMeters) == 0 ? "CONVERTED" : "PARTIALLY_CONVERTED");
+        fabricOrderRepository.save(source);
+        convertedOrders.forEach(order -> synchronizeRelatedQuality(order.getOrderId(), order.getQuality()));
+        return convertedOrders;
+    }
+
+    private void refreshOpenOrderConversionStatus(FabricOrder source) {
+        BigDecimal openMeters = source.getOrderedMeters() == null ? BigDecimal.ZERO : source.getOrderedMeters();
+        BigDecimal allocatedMeters = getActiveAllocatedMeters(
+                fabricOrderRepository.findBySourceOpenOrderId(source.getOrderId()));
+        if (allocatedMeters.compareTo(BigDecimal.ZERO) == 0) {
+            source.setStatus("OPEN");
+        } else if (allocatedMeters.compareTo(openMeters) >= 0) {
+            source.setStatus("CONVERTED");
+        } else {
+            source.setStatus("PARTIALLY_CONVERTED");
+        }
+        fabricOrderRepository.save(source);
+    }
+
+    private BigDecimal getActiveAllocatedMeters(FabricOrder source) {
+        return getActiveAllocatedMeters(source.getOrderId());
+    }
+
+    private BigDecimal getActiveAllocatedMeters(Long sourceOpenOrderId) {
+        return getActiveAllocatedMeters(fabricOrderRepository.findBySourceOpenOrderId(sourceOpenOrderId));
+    }
+
+    private BigDecimal getActiveAllocatedMeters(List<FabricOrder> convertedOrders) {
+        return convertedOrders.stream()
+                .filter(order -> !Boolean.TRUE.equals(order.getArchived()))
+                .map(FabricOrder::getOrderedMeters)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private String nextOpenOrderNo() {
@@ -308,6 +450,10 @@ public class FabricOrderService {
     @Transactional
     public void deleteOrder(Long id) {
         FabricOrder order = getOrderById(id);
+        if (Boolean.TRUE.equals(order.getOpenOrder())
+                && getActiveAllocatedMeters(order).compareTo(BigDecimal.ZERO) > 0) {
+            throw new IllegalStateException("An open order with converted customer orders cannot be deleted");
+        }
 
         sizingSetRepository.findByOrderOrderId(id).forEach(sizingSet -> {
             weftDispatchRepository.deleteAll(
@@ -337,6 +483,9 @@ public class FabricOrderService {
 
         order.setArchived(true);
         fabricOrderRepository.save(order);
+        if (order.getSourceOpenOrderId() != null) {
+            refreshOpenOrderConversionStatus(getOrderById(order.getSourceOpenOrderId()));
+        }
     }
 
     private void deleteLegacyOrderLinkedRecords(Long orderId) {
