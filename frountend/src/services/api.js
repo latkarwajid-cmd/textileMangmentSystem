@@ -255,6 +255,8 @@ export const api = {
   inwardBills: {
     getAll: () => request('/api/inward-bills'),
     create: data => request('/api/inward-bills', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/inward-bills/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: id => request(`/api/inward-bills/${id}`, { method: 'DELETE' }),
   },
 
   rewindingYarnReceive: {

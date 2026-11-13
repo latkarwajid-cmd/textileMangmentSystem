@@ -20,6 +20,14 @@ public class InwardBillDto {
     private String firmGstin;
     private String firmStateCode;
     private String bankDetails;
+    private String brokerName;
+    private Integer creditDays;
+    private LocalDate dueDate;
+    private String transportDetailsJson;
+    private BigDecimal gstRate;
+    private BigDecimal addAmount;
+    private BigDecimal lessAmount;
+    private BigDecimal roundOff;
     private String lineItemsJson;
     private BigDecimal taxableAmount;
     private BigDecimal cgstAmount;
