@@ -68,6 +68,31 @@ public class InwardBill {
     @Column(name = "bank_details", columnDefinition = "TEXT")
     private String bankDetails;
 
+    @Column(name = "broker_name", length = 200)
+    private String brokerName;
+
+    @Column(name = "credit_days")
+    private Integer creditDays;
+
+    @Column(name = "due_date")
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+    private LocalDate dueDate;
+
+    @Column(name = "transport_details_json", columnDefinition = "TEXT")
+    private String transportDetailsJson;
+
+    @Column(name = "gst_rate", precision = 5, scale = 2)
+    private BigDecimal gstRate;
+
+    @Column(name = "add_amount", precision = 14, scale = 2)
+    private BigDecimal addAmount;
+
+    @Column(name = "less_amount", precision = 14, scale = 2)
+    private BigDecimal lessAmount;
+
+    @Column(name = "round_off", precision = 14, scale = 2)
+    private BigDecimal roundOff;
+
     @Column(name = "line_items_json", nullable = false, columnDefinition = "LONGTEXT")
     private String lineItemsJson;
 

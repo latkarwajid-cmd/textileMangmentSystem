@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileText, Plus, Printer, Save, Search, Settings2 } from 'lucide-react';
+import { FileText, Plus, Save, Search, Settings2, Truck, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import './InwardBillsView.css';
 
-const FIRM_STORAGE_KEY = 'textile_inward_bill_firm';
 const EMPTY_SOURCE_RECORDS = [];
 const BILL_TYPES = [
   { value: 'YARN', label: 'Yarn Bill' },
@@ -15,6 +14,16 @@ const BILL_TYPES = [
   { value: 'YARN_DYEING', label: 'Yarn Dyeing Bill' },
   { value: 'OTHER', label: 'Other' },
 ];
+const GST_RATES = [0, 5, 12, 18];
+const DEFAULT_HSN = { YARN: '52052410', SIZING: '9988', REWINDING: '52052410', WEAVING: '9988', PROCESSING: '9988', YARN_DYEING: '52052410', OTHER: '' };
+const SOURCE_COLUMNS = {
+  YARN: ['Inward Date', 'Order No', 'Supplier Party', 'Yarn Count', 'Tickit', 'Type', 'Bags', 'Cone', 'Weight/Bag (Kg)', 'Total Weight (Kg)', 'Rate'],
+  SIZING: ['Inward Date', 'Set No', 'Order No', 'Sizing Unit', 'Quality', 'Part', 'Total Ends', 'Received Beam (m)', 'Used Yarn (Kg)'],
+  REWINDING: ['Inward Date', 'Challan/Ref No', 'Party', 'Yarn Count', 'Tickit', 'Cones', 'Net Weight (Kg)'],
+  WEAVING: ['Inward Date', 'Challan No', 'Weaver Party', 'Order No', 'Quality', 'Takas/Rolls', 'Net Meters'],
+  PROCESSING: ['Inward Date', 'Challan No', 'Processor Party', 'Quality', 'Grey Meters', 'Finished Meters'],
+  YARN_DYEING: ['Inward Date', 'Challan No', 'Dyeing Party', 'Yarn Count', 'Tickit', 'Shade/Color', 'Net Weight (Kg)'],
+};
 const today = () => new Date().toISOString().slice(0, 10);
 const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 const money = value => (Number(value) || 0).toLocaleString('en-IN', {
@@ -23,20 +32,18 @@ const money = value => (Number(value) || 0).toLocaleString('en-IN', {
 });
 const lineAmount = line => Number(((Number(line.quantity) || 0) * (Number(line.rate) || 0)).toFixed(2));
 const stateCodeFromGstin = value => String(value || '').trim().match(/^(\d{2})/)?.[1] || '';
-const readFirm = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(FIRM_STORAGE_KEY) || '{}');
-    return {
-      name: saved.name || '',
-      address: saved.address || '',
-      gstin: saved.gstin || '',
-      stateCode: saved.stateCode || stateCodeFromGstin(saved.gstin),
-      bankDetails: saved.bankDetails || '',
-    };
-  } catch (error) {
-    console.error('Could not read inward bill firm details:', error);
-    return { name: '', address: '', gstin: '', stateCode: '', bankDetails: '' };
-  }
+const amountInWords = value => {
+  const number = Math.round(Number(value) || 0);
+  if (!number) return 'Rupees Zero Only';
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const underThousand = n => n < 20 ? ones[n] : n < 100 ? `${tens[Math.floor(n / 10)]} ${ones[n % 10]}`.trim() : `${ones[Math.floor(n / 100)]} Hundred ${underThousand(n % 100)}`.trim();
+  const parts = [];
+  if (number >= 10000000) { parts.push(`${underThousand(Math.floor(number / 10000000))} Crore`); }
+  if (number >= 100000) { parts.push(`${underThousand(Math.floor((number % 10000000) / 100000))} Lakh`); }
+  if (number >= 1000) { parts.push(`${underThousand(Math.floor((number % 100000) / 1000))} Thousand`); }
+  if (number % 1000) parts.push(underThousand(number % 1000));
+  return `Rupees ${parts.join(' ')} Only`;
 };
 const parseLines = value => {
   if (Array.isArray(value)) return value;
@@ -48,6 +55,9 @@ const parseLines = value => {
     return [];
   }
 };
+const parseTransport = value => {
+  try { return typeof value === 'string' ? JSON.parse(value || '{}') : (value || {}); } catch { return {}; }
+};
 const dateLabel = value => {
   if (Array.isArray(value)) {
     return `${value[0]}-${String(value[1]).padStart(2, '0')}-${String(value[2]).padStart(2, '0')}`;
@@ -57,7 +67,7 @@ const dateLabel = value => {
 const sourceIdentity = (type, record, index) => {
   const ids = {
     YARN: record.yarnInwardId,
-    SIZING: record.sizingInwardId,
+    SIZING: record.beamId || record.sizingInwardId,
     REWINDING: record.rewindingYarnReceiveId,
     WEAVING: record.fabricInwardId,
     PROCESSING: record.fabricProcessingReceiptId,
@@ -76,44 +86,39 @@ const getPartyName = (type, record) => {
   return '';
 };
 const getSourceRows = (type, records) => {
+  const row = (record, index, values) => ({
+    ...values,
+    sourceId: sourceIdentity(type, record, index),
+    recordId: values.recordId || record[`${type.toLowerCase()}Id`],
+    hsn: DEFAULT_HSN[type],
+  });
   if (type === 'PROCESSING') {
-    return records.flatMap(receipt => (receipt.lines || []).map((line, index) => ({
+    return records.flatMap(receipt => (receipt.lines || []).map((line, index) => row(receipt, index, {
       sourceId: `PROCESSING-${receipt.fabricProcessingReceiptId}-${line.fabricProcessingReceiptLineId ?? index}`,
-      recordId: receipt.fabricProcessingReceiptId,
-      sourceDate: receipt.receiptDate,
-      sourceNo: receipt.challanNo || `Receipt ${receipt.fabricProcessingReceiptId}`,
-      description: [
-        receipt.processName,
-        line.setNo && `Set ${line.setNo}`,
-        line.tagaNo && `Taga ${line.tagaNo}`,
-        line.lNo && `L No. ${line.lNo}`,
-      ].filter(Boolean).join(' · ') || 'Processed fabric',
-      quantity: Number(line.receivedMeter) || 0,
-      unit: 'm',
-      rate: '',
-      hsn: '',
-      partyName: receipt.processName || '',
+      recordId: receipt.fabricProcessingReceiptId, sourceDate: receipt.receiptDate, sourceNo: receipt.challanNo,
+      partyName: receipt.processName, quality: line.quality || receipt.quality || '-',
+      greyMeters: line.sentMeter || line.greyMeter || 0, finishedMeters: line.receivedMeter || 0,
+      description: [receipt.processName, line.quality].filter(Boolean).join(' · ') || 'Processed fabric',
+      quantity: Number(line.receivedMeter) || 0, unit: 'm', rate: '', hsn: DEFAULT_HSN.PROCESSING,
     })));
   }
 
   if (type === 'REWINDING') {
-    return records.flatMap(receipt => (receipt.lines || []).map((line, index) => ({
+    return records.flatMap(receipt => (receipt.lines || []).map((line, index) => row(receipt, index, {
       sourceId: `REWINDING-${receipt.rewindingYarnReceiveId}-${line.rewindingYarnReceiveLineId ?? index}`,
-      recordId: receipt.rewindingYarnReceiveId,
-      sourceDate: receipt.receiveDate,
+      recordId: receipt.rewindingYarnReceiveId, sourceDate: receipt.receiveDate,
       sourceNo: receipt.rewindingIssue?.getpassNo || `Receipt ${receipt.rewindingYarnReceiveId}`,
+      partyName: receipt.rewindingIssue?.rewindingName || '', yarnCount: line.countAndTicket || '-',
+      tickit: line.tickit?.tickitName || '-', cones: line.cone || line.cones || 0,
+      netWeight: line.netWeightKg || line.grossWeightKg || 0,
       description: line.countAndTicket || line.packageType || 'Rewound yarn',
-      quantity: Number(line.grossWeightKg) || 0,
-      unit: 'Kg',
-      rate: '',
-      hsn: '',
-      partyName: receipt.rewindingIssue?.rewindingName || '',
+      quantity: Number(line.netWeightKg || line.grossWeightKg) || 0, unit: 'Kg', rate: '', hsn: DEFAULT_HSN.REWINDING,
     })));
   }
 
   return records.map((record, index) => {
     if (type === 'YARN' || (type === 'REWINDING' && record.type === 'REWOUND')) {
-      return {
+      return row(record, index, {
         sourceId: sourceIdentity(type, record, index),
         recordId: record.yarnInwardId,
         sourceDate: record.inwardDate,
@@ -123,14 +128,18 @@ const getSourceRows = (type, records) => {
         quantity: Number(record.weightKg) || 0,
         unit: 'Kg',
         rate: record.rate ?? '',
-        hsn: '',
+        orderNo: record.order?.orderNo || '-', supplierParty: record.supplier?.partyName || '-',
+        yarnCount: record.count?.countName || '-', tickit: record.tickit?.tickitName || '-',
+        bags: record.bags || 0, cone: record.yCone || 0, weightPerBag: record.weightPerBag || 0,
+        totalWeight: record.weightKg || 0,
+        hsn: DEFAULT_HSN.YARN,
         partyName: getPartyName('YARN', record),
-      };
+      });
     }
     if (type === 'SIZING') {
-      return {
+      return row(record, index, {
         sourceId: sourceIdentity(type, record, index),
-        recordId: record.sizingInwardId,
+        recordId: record.beamId || record.sizingInwardId,
         sourceDate: record.inwardDate,
         sourceNo: record.order?.orderNo || record.sizingSet?.setNo || `Inward ${record.sizingInwardId}`,
         description: [record.itemType, record.countAndTicket || record.count?.countName, record.tickit?.tickitName]
@@ -138,12 +147,17 @@ const getSourceRows = (type, records) => {
         quantity: Number(record.weightKg) || 0,
         unit: 'Kg',
         rate: '',
-        hsn: '',
+        setNo: record.sizingSet?.setNo || record.sourceRowNo || '-',
+        setType: record.sizingSet?.setType || record.sizingSet?.type || 'Regular',
+        orderNo: record.order?.orderNo || '-', sizingUnit: record.sizingUnit?.sizingName || record.sizingUnit?.name || '-',
+        quality: record.quality || record.sizingSet?.quality || '-', part: record.part || '-',
+        totalEnds: record.totalEnds || 0, receivedBeam: record.meter || 0, usedYarn: record.weightKg || 0,
+        hsn: DEFAULT_HSN.SIZING,
         partyName: getPartyName('SIZING', record),
-      };
+      });
     }
     if (type === 'WEAVING') {
-      return {
+      return row(record, index, {
         sourceId: sourceIdentity(type, record, index),
         recordId: record.fabricInwardId,
         sourceDate: record.inwardDate,
@@ -156,12 +170,15 @@ const getSourceRows = (type, records) => {
         quantity: Number(record.meter) || 0,
         unit: 'm',
         rate: '',
-        hsn: '',
+        challanNo: record.challanNo || '-', weaverParty: getPartyName('WEAVING', record),
+        orderNo: record.orderNo || '-', quality: record.quality || '-',
+        takas: record.tagaRows?.length || record.fold || 0, netMeters: record.meter || 0,
+        hsn: DEFAULT_HSN.WEAVING,
         partyName: getPartyName('WEAVING', record),
-      };
+      });
     }
     if (type === 'YARN_DYEING') {
-      return {
+      return row(record, index, {
         sourceId: sourceIdentity(type, record, index),
         recordId: record.yarnReceiveDyeingId,
         sourceDate: record.receiveDate,
@@ -174,36 +191,81 @@ const getSourceRows = (type, records) => {
         quantity: Number(record.receivedWeight) || 0,
         unit: 'Kg',
         rate: '',
-        hsn: '',
+        challanNo: record.gatePassNo || '-', dyeingParty: getPartyName('YARN_DYEING', record),
+        yarnCount: record.yarnOutDyeing?.count?.countName || '-', tickit: record.yarnOutDyeing?.tickit?.tickitName || '-',
+        shade: record.targetShade || record.yarnOutDyeing?.targetShade || '-', netWeight: record.receivedWeight || 0,
+        hsn: DEFAULT_HSN.YARN_DYEING,
         partyName: getPartyName('YARN_DYEING', record),
-      };
+      });
     }
     return null;
   }).filter(Boolean);
 };
 
 const getBillLabel = type => BILL_TYPES.find(item => item.value === type)?.label || type;
+const sourceCell = (type, row, column) => {
+  const values = {
+    'Inward Date': dateLabel(row.sourceDate),
+    'Order No': row.orderNo || '-',
+    'Supplier Party': row.supplierParty || row.partyName || '-',
+    'Yarn Count': row.yarnCount || '-',
+    Tickit: row.tickit || '-',
+    Type: row.type || '-',
+    Bags: row.bags || 0,
+    Cone: row.cone || 0,
+    'Weight/Bag (Kg)': row.weightPerBag || 0,
+    'Total Weight (Kg)': row.totalWeight || row.quantity || 0,
+    Rate: row.rate || '-',
+    'Set No': <>{row.setNo || '-'} <span className="bill-source-badge">{row.setType || 'Regular'}</span></>,
+    'Sizing Unit': row.sizingUnit || '-',
+    Quality: row.quality || '-',
+    Part: row.part || '-',
+    'Total Ends': row.totalEnds || 0,
+    'Received Beam (m)': row.receivedBeam || 0,
+    'Used Yarn (Kg)': row.usedYarn || 0,
+    'Challan/Ref No': row.sourceNo || '-',
+    Party: row.partyName || '-',
+    Cones: row.cones || 0,
+    'Net Weight (Kg)': row.netWeight || row.quantity || 0,
+    'Challan No': row.challanNo || row.sourceNo || '-',
+    'Weaver Party': row.weaverParty || row.partyName || '-',
+    'Processor Party': row.partyName || '-',
+    'Takas/Rolls': row.takas || 0,
+    'Net Meters': row.netMeters || row.quantity || 0,
+    'Dyeing Party': row.dyeingParty || row.partyName || '-',
+    'Shade/Color': row.shade || '-',
+    'Grey Meters': row.greyMeters || 0,
+    'Finished Meters': row.finishedMeters || 0,
+  };
+  return values[column] ?? '-';
+};
 
 export const InwardBillsView = () => {
   const { currentTab, parties, addToast } = useApp();
-  const [firm, setFirm] = useState(readFirm);
-  const [firmSaved, setFirmSaved] = useState(false);
+  const [firm, setFirm] = useState({ name: '', address: '', gstin: '', stateCode: '', bankDetails: '' });
   const [billType, setBillType] = useState('YARN');
-  const [inwardDate, setInwardDate] = useState(today);
   const [invoiceDate, setInvoiceDate] = useState(today);
   const [billNo, setBillNo] = useState('');
   const [partyName, setPartyName] = useState('');
   const [partyGstin, setPartyGstin] = useState('');
   const [partyStateCode, setPartyStateCode] = useState('');
+  const [brokerName, setBrokerName] = useState('');
+  const [creditDays, setCreditDays] = useState('0');
+  const [transport, setTransport] = useState({ gatepassNo: '', lrNo: '', vehicleNo: '', driverNo: '', ewayBillNo: '', rcm: 'No' });
+  const [gstRate, setGstRate] = useState('5');
+  const [adjustments, setAdjustments] = useState({ add: '0', less: '0' });
   const [sourceData, setSourceData] = useState({ key: '', records: [], error: '' });
   const [search, setSearch] = useState('');
   const [selectedLines, setSelectedLines] = useState([]);
-  const [customLine, setCustomLine] = useState({ description: '', quantity: '1', unit: 'Nos' });
+  const [customLine, setCustomLine] = useState({ description: '', hsn: '', quantity: '1', rate: '', unit: 'Nos' });
   const [savedBills, setSavedBills] = useState([]);
   const [billsLoaded, setBillsLoaded] = useState(false);
   const [savingBill, setSavingBill] = useState(false);
-  const [currentBill, setCurrentBill] = useState(null);
+  const [editingBillId, setEditingBillId] = useState(null);
 
+  const firmParties = useMemo(() => parties
+    .filter(party => party.status !== false && String(party.partyType || '').trim().toUpperCase() === 'FIRM')
+    .sort((first, second) => String(first.partyName || '').localeCompare(String(second.partyName || ''))), [parties]);
   const selectedParty = parties.find(party => normalize(party.partyName) === normalize(partyName));
   const sourceRequestKey = `${currentTab}:${billType}`;
   const sourceRecords = sourceData.key === sourceRequestKey ? sourceData.records : EMPTY_SOURCE_RECORDS;
@@ -211,28 +273,38 @@ export const InwardBillsView = () => {
   const sourceError = sourceData.key === sourceRequestKey ? sourceData.error : '';
   const loadingBills = currentTab === 'bills' && !billsLoaded;
   const normalizedSourceRows = useMemo(() => getSourceRows(billType, sourceRecords), [billType, sourceRecords]);
+  const sourceColumns = SOURCE_COLUMNS[billType] || [];
   const availableParties = useMemo(() => [...new Set([
     ...parties.filter(party => party.status !== false).map(party => party.partyName).filter(Boolean),
     ...normalizedSourceRows.map(row => row.partyName).filter(Boolean),
   ])].sort((first, second) => first.localeCompare(second)), [parties, normalizedSourceRows]);
   const filteredSourceRows = useMemo(() => normalizedSourceRows.filter(row => {
+    const billedByOtherBill = savedBills.some(bill => bill.inwardBillId !== editingBillId
+      && parseLines(bill.lineItemsJson).some(line => line.sourceId === row.sourceId));
     if (partyName && normalize(row.partyName) !== normalize(partyName)) return false;
+    if (billedByOtherBill) return false;
     const query = normalize(search);
     if (!query) return true;
     return [row.sourceNo, row.sourceDate, row.description, row.partyName]
       .some(value => normalize(value).includes(query));
-  }), [normalizedSourceRows, partyName, search]);
+  }), [normalizedSourceRows, partyName, search, savedBills, editingBillId]);
 
   const stateCode = firm.stateCode || stateCodeFromGstin(firm.gstin);
   const buyerState = partyStateCode || stateCodeFromGstin(partyGstin);
   const sameState = Boolean(stateCode && buyerState && stateCode === buyerState);
-  const taxableAmount = Number(selectedLines.reduce((sum, line) => sum + lineAmount(line), 0).toFixed(2));
-  const cgstAmount = sameState ? Number((taxableAmount * 0.025).toFixed(2)) : 0;
-  const sgstAmount = sameState ? Number((taxableAmount * 0.025).toFixed(2)) : 0;
-  const igstAmount = stateCode && buyerState && !sameState ? Number((taxableAmount * 0.05).toFixed(2)) : 0;
-  const totalAmount = Number((taxableAmount + cgstAmount + sgstAmount + igstAmount).toFixed(2));
-  const currentBillLines = currentBill ? parseLines(currentBill.lineItemsJson) : [];
-
+  const subTotal = Number(selectedLines.reduce((sum, line) => sum + lineAmount(line), 0).toFixed(2));
+  const taxableAmount = Number((subTotal + (Number(adjustments.add) || 0) - (Number(adjustments.less) || 0)).toFixed(2));
+  const rate = Number(gstRate) || 0;
+  const gstAmount = Number((taxableAmount * rate / 100).toFixed(2));
+  const cgstAmount = sameState ? Number((gstAmount / 2).toFixed(2)) : 0;
+  const sgstAmount = sameState ? Number((gstAmount / 2).toFixed(2)) : 0;
+  const igstAmount = stateCode && buyerState && !sameState ? gstAmount : 0;
+  const grossTotal = Number((taxableAmount + gstAmount).toFixed(2));
+  const roundOff = Number((Math.round(grossTotal) - grossTotal).toFixed(2));
+  const totalAmount = Math.round(grossTotal);
+  const dueDate = invoiceDate ? new Date(`${invoiceDate}T00:00:00`) : null;
+  if (dueDate) dueDate.setDate(dueDate.getDate() + (Number(creditDays) || 0));
+  const dueDateLabel = dueDate ? dueDate.toISOString().slice(0, 10) : '';
   useEffect(() => {
     if (currentTab !== 'bills') return;
     let active = true;
@@ -259,7 +331,7 @@ export const InwardBillsView = () => {
     const loaders = {
       YARN: () => api.yarnInward.getAll().then(rows => (Array.isArray(rows) ? rows : [])
         .filter(row => !row.archived && String(row.type || '').toUpperCase() !== 'REWOUND')),
-      SIZING: () => api.sizingYarnInward.getAll(),
+      SIZING: () => api.beamInward.getAll(),
       REWINDING: () => api.rewindingYarnReceive.getAll(),
       WEAVING: () => api.fabricInwardFromWeavers.getAll(),
       PROCESSING: () => api.fabricProcessingReceipts.getAll(),
@@ -280,21 +352,19 @@ export const InwardBillsView = () => {
     return () => { active = false; };
   }, [addToast, billType, currentTab]);
 
-  const saveFirmDetails = event => {
-    event.preventDefault();
-    const next = {
-      ...firm,
-      stateCode: firm.stateCode || stateCodeFromGstin(firm.gstin),
-    };
-    try {
-      localStorage.setItem(FIRM_STORAGE_KEY, JSON.stringify(next));
-      setFirm(next);
-      setFirmSaved(true);
-      addToast('Firm bill details saved on this device', 'success');
-    } catch (error) {
-      console.error('Could not save inward bill firm details:', error);
-      addToast('Could not save firm details in this browser', 'error');
+  const selectFirm = value => {
+    const selectedFirm = firmParties.find(party => normalize(party.partyName) === normalize(value));
+    if (!selectedFirm) {
+      setFirm(previous => ({ ...previous, name: value, gstin: '', stateCode: '' }));
+      return;
     }
+    setFirm(previous => ({
+      ...previous,
+      name: selectedFirm.partyName,
+      address: selectedFirm.address || '',
+      gstin: selectedFirm.gstNo || '',
+      stateCode: selectedFirm.stateCode || stateCodeFromGstin(selectedFirm.gstNo),
+    }));
   };
 
   const selectParty = value => {
@@ -331,34 +401,38 @@ export const InwardBillsView = () => {
     }
     setSelectedLines(previous => [...previous, {
       sourceId: `OTHER-${Date.now()}-${Math.random()}`,
-      sourceDate: inwardDate,
+      sourceDate: invoiceDate,
       sourceNo: billNo || 'Other',
       description: customLine.description.trim(),
       quantity: Number(customLine.quantity),
       unit: customLine.unit || 'Nos',
-      rate: '',
-      hsn: '',
+      rate: customLine.rate || '',
+      hsn: customLine.hsn || '',
     }]);
-    setCustomLine({ description: '', quantity: '1', unit: 'Nos' });
+    setCustomLine({ description: '', hsn: '', quantity: '1', rate: '', unit: 'Nos' });
   };
 
   const resetBill = () => {
     setBillType('YARN');
-    setInwardDate(today());
     setInvoiceDate(today());
     setBillNo('');
     setPartyName('');
     setPartyGstin('');
     setPartyStateCode('');
+    setBrokerName('');
+    setCreditDays('0');
+    setTransport({ gatepassNo: '', lrNo: '', vehicleNo: '', driverNo: '', ewayBillNo: '', rcm: 'No' });
+    setGstRate('5');
+    setAdjustments({ add: '0', less: '0' });
     setSearch('');
     setSelectedLines([]);
-    setCurrentBill(null);
+    setCustomLine({ description: '', hsn: '', quantity: '1', rate: '', unit: 'Nos' });
   };
 
   const saveBill = async event => {
     event.preventDefault();
     if (!firm.name.trim()) {
-      addToast('Enter and save your firm details first', 'error');
+      addToast('Select a firm first', 'error');
       return;
     }
     if (!partyName.trim()) {
@@ -388,7 +462,6 @@ export const InwardBillsView = () => {
 
     const bill = {
       billType,
-      inwardDate,
       invoiceDate,
       billNo: billNo.trim(),
       partyName: partyName.trim(),
@@ -400,6 +473,14 @@ export const InwardBillsView = () => {
       firmGstin: firm.gstin.trim(),
       firmStateCode: stateCode,
       bankDetails: firm.bankDetails.trim(),
+      brokerName: brokerName.trim(),
+      creditDays: Number(creditDays) || 0,
+      dueDate: dueDateLabel,
+      transportDetailsJson: JSON.stringify(transport),
+      gstRate: rate,
+      addAmount: Number(adjustments.add) || 0,
+      lessAmount: Number(adjustments.less) || 0,
+      roundOff,
       lineItemsJson: JSON.stringify(selectedLines.map(line => ({
         ...line,
         quantity: Number(line.quantity),
@@ -412,12 +493,18 @@ export const InwardBillsView = () => {
       igstAmount,
       totalAmount,
     };
+    const wasEditing = Boolean(editingBillId);
     setSavingBill(true);
     try {
-      const saved = await api.inwardBills.create(bill);
-      setSavedBills(previous => [saved, ...previous]);
-      setCurrentBill(saved);
-      addToast('Inward bill saved', 'success');
+      const saved = editingBillId
+        ? await api.inwardBills.update(editingBillId, bill)
+        : await api.inwardBills.create(bill);
+      setSavedBills(previous => editingBillId
+        ? previous.map(item => item.inwardBillId === editingBillId ? saved : item)
+        : [saved, ...previous]);
+      setEditingBillId(null);
+      resetBill();
+      addToast(wasEditing ? 'Inward bill updated' : 'Inward bill saved', 'success');
     } catch (error) {
       addToast(error.message || 'Could not save inward bill', 'error');
     } finally {
@@ -427,7 +514,60 @@ export const InwardBillsView = () => {
 
   const startNewBill = () => {
     resetBill();
-    setFirmSaved(false);
+    setEditingBillId(null);
+  };
+
+  const deleteSavedBill = async bill => {
+    if (!window.confirm(`Delete inward bill ${bill.billNo}? Its inward records will become available again.`)) return;
+    try {
+      await api.inwardBills.delete(bill.inwardBillId);
+      setSavedBills(previous => previous.filter(item => item.inwardBillId !== bill.inwardBillId));
+      if (editingBillId === bill.inwardBillId) {
+        resetBill();
+        setEditingBillId(null);
+      }
+      addToast('Inward bill deleted', 'success');
+    } catch (error) {
+      addToast(error.message || 'Could not delete inward bill', 'error');
+    }
+  };
+
+  const editSavedBill = bill => {
+    let savedTransport = {};
+    try {
+      savedTransport = parseTransport(bill.transportDetailsJson);
+    } catch (error) {
+      console.error('Could not read saved inward bill transport details:', error);
+    }
+
+    setEditingBillId(bill.inwardBillId);
+    setBillType(bill.billType || 'YARN');
+    setInvoiceDate(dateLabel(bill.invoiceDate) === '-' ? today() : dateLabel(bill.invoiceDate));
+    setBillNo(bill.billNo || '');
+    setPartyName(bill.partyName || '');
+    setPartyGstin(bill.partyGstin || '');
+    setPartyStateCode(bill.partyStateCode || '');
+    setBrokerName(bill.brokerName || '');
+    setCreditDays(String(bill.creditDays ?? 0));
+    setTransport({ gatepassNo: '', lrNo: '', vehicleNo: '', driverNo: '', ewayBillNo: '', rcm: 'No', ...savedTransport });
+    setGstRate(String(bill.gstRate ?? 5));
+    setAdjustments({ add: String(bill.addAmount ?? 0), less: String(bill.lessAmount ?? 0) });
+    setFirm(previous => ({
+      ...previous,
+      name: bill.firmName || '',
+      address: bill.firmAddress || '',
+      gstin: bill.firmGstin || '',
+      stateCode: bill.firmStateCode || stateCodeFromGstin(bill.firmGstin),
+      bankDetails: bill.bankDetails || '',
+    }));
+    setSelectedLines(parseLines(bill.lineItemsJson).map(line => ({
+      ...line,
+      hsn: line.hsn || DEFAULT_HSN[bill.billType] || '',
+      quantity: line.quantity ?? '',
+      rate: line.rate ?? '',
+    })));
+    setSearch('');
+    window.setTimeout(() => document.querySelector('.bill-builder')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
 
   return (
@@ -448,53 +588,56 @@ export const InwardBillsView = () => {
       <div className="section-card bill-firm-card" style={{ marginTop: 16 }}>
         <div className="section-card-header">
           <div><h4 style={{ margin: 0 }}><Settings2 size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />Our Firm Details</h4>
-            <span style={{ fontSize: '.78rem', color: 'var(--text-muted)' }}>Saved in this browser and copied onto each printed bill.</span></div>
+            <span style={{ fontSize: '.78rem', color: 'var(--text-muted)' }}>Select a firm from Parties Master.</span></div>
         </div>
-        <form className="bill-firm-form" onSubmit={saveFirmDetails}>
-          <label className="form-group"><span>Firm Name *</span><input className="form-control" value={firm.name} onChange={event => { setFirmSaved(false); setFirm(previous => ({ ...previous, name: event.target.value })); }} required /></label>
-          <label className="form-group"><span>Address</span><textarea className="form-control" rows="2" value={firm.address} onChange={event => setFirm(previous => ({ ...previous, address: event.target.value }))} /></label>
-          <label className="form-group"><span>Firm GSTIN</span><input className="form-control" value={firm.gstin} onChange={event => setFirm(previous => ({ ...previous, gstin: event.target.value.toUpperCase(), stateCode: stateCodeFromGstin(event.target.value) || previous.stateCode }))} /></label>
-          <label className="form-group"><span>Firm State Code *</span><input className="form-control" inputMode="numeric" maxLength="2" value={firm.stateCode} onChange={event => setFirm(previous => ({ ...previous, stateCode: event.target.value.replace(/\D/g, '').slice(0, 2) }))} required /></label>
-          <label className="form-group bill-firm-bank"><span>Bank Details</span><textarea className="form-control" rows="2" placeholder="Bank name, account number and IFSC" value={firm.bankDetails} onChange={event => setFirm(previous => ({ ...previous, bankDetails: event.target.value }))} /></label>
-          <div className="bill-firm-actions"><button type="submit" className="btn btn-secondary"><Save size={15} /> Save Firm Details</button>{firmSaved && <small>Saved</small>}</div>
-        </form>
+        <div className="bill-firm-form">
+          <label className="form-group"><span>Firm Name *</span><select className="form-control" value={firm.name} onChange={event => selectFirm(event.target.value)} required><option value="">-- Select Firm --</option>{firmParties.map(party => <option key={party.partyId} value={party.partyName}>{party.partyName}</option>)}</select></label>
+        </div>
       </div>
 
       <form className="section-card bill-builder" style={{ marginTop: 16 }} onSubmit={saveBill}>
-        <div className="section-card-header"><h4 style={{ margin: 0 }}>Bill Information</h4><span>Choose inward records and enter bill rates.</span></div>
+        <div className="section-card-header"><h4 style={{ margin: 0 }}>{editingBillId ? `Edit Inward Bill · ${billNo}` : 'Bill Information'}</h4><span>Choose inward records and enter bill rates.</span></div>
         <div className="bill-header-grid">
-          <label className="form-group"><span>Inward Date *</span><input type="date" className="form-control" value={inwardDate} onChange={event => setInwardDate(event.target.value)} required /></label>
-          <label className="form-group"><span>Bill Type *</span><select className="form-control" value={billType} onChange={event => { setBillType(event.target.value); setPartyName(''); setPartyGstin(''); setPartyStateCode(''); setSearch(''); setCurrentBill(null); }} required>{BILL_TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
+          <label className="form-group"><span>Bill Type *</span><select className="form-control" value={billType} onChange={event => { setBillType(event.target.value); setPartyName(''); setPartyGstin(''); setPartyStateCode(''); setSearch(''); }} required>{BILL_TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}</select></label>
           <label className="form-group"><span>Invoice Date *</span><input type="date" className="form-control" value={invoiceDate} onChange={event => setInvoiceDate(event.target.value)} required /></label>
           <label className="form-group"><span>Bill No. *</span><input className="form-control" value={billNo} onChange={event => setBillNo(event.target.value)} required /></label>
-          <label className="form-group"><span>Party Name *</span><input className="form-control" list="inward-bill-party-options" value={partyName} onChange={event => selectParty(event.target.value)} placeholder="Select or search party" required /><datalist id="inward-bill-party-options">{availableParties.map(name => <option key={name} value={name} />)}</datalist></label>
+          <label className="form-group"><span>Party Name *</span><select className="form-control" value={partyName} onChange={event => selectParty(event.target.value)} required><option value="">-- Select Party --</option>{availableParties.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
           <label className="form-group"><span>Party GSTIN</span><input className="form-control" value={partyGstin} onChange={event => { setPartyGstin(event.target.value.toUpperCase()); setPartyStateCode(stateCodeFromGstin(event.target.value) || partyStateCode); }} placeholder="From Parties Master" /></label>
           <label className="form-group"><span>Party State Code *</span><input className="form-control" inputMode="numeric" maxLength="2" value={partyStateCode} onChange={event => setPartyStateCode(event.target.value.replace(/\D/g, '').slice(0, 2))} required /></label>
+          <label className="form-group"><span>Broker Name</span><input className="form-control" value={brokerName} onChange={event => setBrokerName(event.target.value)} /></label>
+          <label className="form-group"><span>Credit Days</span><input type="number" min="0" className="form-control" value={creditDays} onChange={event => setCreditDays(event.target.value)} /><small>Due: {dueDateLabel || '-'}</small></label>
         </div>
-        <div className="bill-selection-heading">
+        <details className="bill-transport"><summary><Truck size={15} /> Transport Details</summary><div className="bill-header-grid">
+          {[
+            ['gatepassNo', 'Gatepass No'], ['lrNo', 'L.R. No'], ['vehicleNo', 'Vehicle No'], ['driverNo', 'Driver No'], ['ewayBillNo', 'E-Way Bill No'],
+          ].map(([field, label]) => <label className="form-group" key={field}><span>{label}</span><input className="form-control" value={transport[field]} onChange={event => setTransport(previous => ({ ...previous, [field]: event.target.value }))} /></label>)}
+          <label className="form-group"><span>R.C.M.</span><select className="form-control" value={transport.rcm} onChange={event => setTransport(previous => ({ ...previous, rcm: event.target.value }))}><option>Yes</option><option>No</option></select></label>
+        </div></details>
+        {billType !== 'OTHER' && <><div className="bill-selection-heading">
           <div><h4 style={{ margin: 0 }}>Select Inward Records</h4><small>Records are filtered by bill type and party.</small></div>
           <label className="bill-search"><Search size={16} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search challan, date or description" aria-label="Search inward records" /></label>
         </div>
         {sourceError && <div className="bill-error">{sourceError}</div>}
         <div className="table-responsive">
           <table className="data-table bill-source-table">
-            <thead><tr><th>Date</th><th>Source / Challan</th><th>Party</th><th>Description</th><th>Qty</th><th>Action</th></tr></thead>
+            <thead><tr>{sourceColumns.map(column => <th key={column}>{column}</th>)}<th>Action (Select)</th></tr></thead>
             <tbody>
-              {sourceLoading ? <tr><td colSpan="6" className="bill-empty">Loading inward records...</td></tr>
+              {sourceLoading ? <tr><td colSpan={sourceColumns.length + 1} className="bill-empty">Loading inward records...</td></tr>
                 : filteredSourceRows.length ? filteredSourceRows.map(row => (
                   <tr key={row.sourceId}>
-                    <td>{dateLabel(row.sourceDate)}</td><td>{row.sourceNo || '-'}</td><td>{row.partyName || '-'}</td><td>{row.description}</td>
-                    <td>{row.quantity.toLocaleString('en-IN', { maximumFractionDigits: 3 })} {row.unit}</td>
+                    {sourceColumns.map(column => <td key={column}>{sourceCell(billType, row, column)}</td>)}
                     <td><button type="button" className="btn btn-secondary" disabled={selectedLines.some(line => line.sourceId === row.sourceId)} onClick={() => selectSource(row)}>{selectedLines.some(line => line.sourceId === row.sourceId) ? 'Selected' : 'Select'}</button></td>
                   </tr>
-                )) : <tr><td colSpan="6" className="bill-empty">{billType === 'OTHER' ? 'Add custom lines below.' : partyName ? 'No inward records found for this party.' : 'Select a party to show its inward records.'}</td></tr>}
+                )) : <tr><td colSpan={sourceColumns.length + 1} className="bill-empty">{billType === 'OTHER' ? 'Add custom lines below.' : partyName ? 'No inward records found for this party.' : 'No inward records found.'}</td></tr>}
             </tbody>
           </table>
-        </div>
+        </div></>}
         {billType === 'OTHER' && (
           <div className="bill-custom-line">
             <label className="form-group"><span>Description</span><input className="form-control" value={customLine.description} onChange={event => setCustomLine(previous => ({ ...previous, description: event.target.value }))} /></label>
-            <label className="form-group"><span>Quantity</span><input type="number" min="0.001" step="0.001" className="form-control" value={customLine.quantity} onChange={event => setCustomLine(previous => ({ ...previous, quantity: event.target.value }))} /></label>
+            <label className="form-group"><span>HSN/SAC</span><input className="form-control" value={customLine.hsn} onChange={event => setCustomLine(previous => ({ ...previous, hsn: event.target.value }))} /></label>
+            <label className="form-group"><span>Qty</span><input type="number" min="0.001" step="0.001" className="form-control" value={customLine.quantity} onChange={event => setCustomLine(previous => ({ ...previous, quantity: event.target.value }))} /></label>
+            <label className="form-group"><span>Rate</span><input type="number" min="0" step="0.01" className="form-control" value={customLine.rate} onChange={event => setCustomLine(previous => ({ ...previous, rate: event.target.value }))} /></label>
             <label className="form-group"><span>Unit</span><input className="form-control" value={customLine.unit} onChange={event => setCustomLine(previous => ({ ...previous, unit: event.target.value }))} /></label>
             <button type="button" className="btn btn-secondary" onClick={addOtherLine}><Plus size={15} /> Add Item</button>
           </div>
@@ -520,16 +663,23 @@ export const InwardBillsView = () => {
           </table>
         </div>
         <div className="bill-totals">
+          <div><span>Sub-Total</span><strong>₹ {money(subTotal)}</strong></div>
+          <div><label>Add (+)</label><input type="number" step="0.01" className="form-control bill-adjustment" value={adjustments.add} onChange={event => setAdjustments(previous => ({ ...previous, add: event.target.value }))} /></div>
+          <div><label>Less (-)</label><input type="number" step="0.01" className="form-control bill-adjustment" value={adjustments.less} onChange={event => setAdjustments(previous => ({ ...previous, less: event.target.value }))} /></div>
           <div><span>Taxable Amount</span><strong>₹ {money(taxableAmount)}</strong></div>
+          <label className="bill-gst-selector"><span>GST Slab</span><select className="form-control" value={gstRate} onChange={event => setGstRate(event.target.value)}>{GST_RATES.map(item => <option key={item} value={item}>{item}%</option>)}</select></label>
           {sameState ? <>
-            <div><span>CGST @ 2.5%</span><strong>₹ {money(cgstAmount)}</strong></div>
-            <div><span>SGST @ 2.5%</span><strong>₹ {money(sgstAmount)}</strong></div>
-          </> : <div><span>IGST @ 5%</span><strong>₹ {money(igstAmount)}</strong></div>}
+            <div><span>CGST @ {rate / 2}%</span><strong>₹ {money(cgstAmount)}</strong></div>
+            <div><span>SGST @ {rate / 2}%</span><strong>₹ {money(sgstAmount)}</strong></div>
+          </> : <div><span>IGST @ {rate}%</span><strong>₹ {money(igstAmount)}</strong></div>}
           {(!stateCode || !buyerState) && <small>Enter both state codes to calculate GST.</small>}
+          <div><span>Round Off</span><strong>₹ {money(roundOff)}</strong></div>
           <div className="bill-grand-total"><span>Grand Total</span><strong>₹ {money(totalAmount)}</strong></div>
+          <small>{amountInWords(totalAmount)}</small>
         </div>
         <div className="bill-form-actions">
-          <button type="submit" className="btn btn-primary" disabled={savingBill || !firm.name}>{savingBill ? 'Saving...' : <><Save size={16} /> Save Inward Bill</>}</button>
+          <button type="submit" className="btn btn-primary" disabled={savingBill || !firm.name}>{savingBill ? 'Saving...' : <><Save size={16} /> {editingBillId ? 'Update Inward Bill' : 'Save Inward Bill'}</>}</button>
+          {editingBillId && <button type="button" className="btn btn-secondary" onClick={startNewBill}>Cancel Edit</button>}
         </div>
       </form>
 
@@ -537,55 +687,19 @@ export const InwardBillsView = () => {
         <div className="section-card-header"><h4 style={{ margin: 0 }}>Saved Bills</h4><span>{savedBills.length} bill{savedBills.length === 1 ? '' : 's'}</span></div>
         <div className="table-responsive">
           <table className="data-table">
-            <thead><tr><th>Invoice No.</th><th>Invoice Date</th><th>Inward Date</th><th>Bill Type</th><th>Party</th><th>Total (₹)</th><th>Action</th></tr></thead>
-            <tbody>{loadingBills ? <tr><td colSpan="7" className="bill-empty">Loading saved bills...</td></tr>
+            <thead><tr><th>Invoice No.</th><th>Invoice Date</th><th>Bill Type</th><th>Party</th><th>Total (₹)</th><th>Action</th></tr></thead>
+            <tbody>{loadingBills ? <tr><td colSpan="6" className="bill-empty">Loading saved bills...</td></tr>
               : savedBills.length ? savedBills.map(bill => (
                 <tr key={bill.inwardBillId}>
-                  <td>{bill.billNo}</td><td>{dateLabel(bill.invoiceDate)}</td><td>{dateLabel(bill.inwardDate)}</td><td>{getBillLabel(bill.billType)}</td><td>{bill.partyName}</td><td>{money(bill.totalAmount)}</td>
-                  <td><button type="button" className="btn btn-secondary" onClick={() => setCurrentBill(bill)}><FileText size={15} /> View / Print</button></td>
+                  <td>{bill.billNo}</td><td>{dateLabel(bill.invoiceDate)}</td><td>{getBillLabel(bill.billType)}</td><td>{bill.partyName}</td><td>{money(bill.totalAmount)}</td>
+                  <td><button type="button" className="btn btn-secondary" onClick={() => editSavedBill(bill)}><FileText size={15} /> Edit Bill</button> <button type="button" className="btn btn-secondary" onClick={() => deleteSavedBill(bill)}><Trash2 size={15} /> Delete</button></td>
                 </tr>
-              )) : <tr><td colSpan="7" className="bill-empty">No inward bills have been saved.</td></tr>}
+              )) : <tr><td colSpan="6" className="bill-empty">No inward bills have been saved.</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
 
-      {currentBill && (
-        <section className="section-card bill-preview-section" style={{ marginTop: 18 }}>
-          <div className="section-card-header bill-preview-actions">
-            <h4 style={{ margin: 0 }}>Invoice Preview · {currentBill.billNo}</h4>
-            <div><button type="button" className="btn btn-secondary" onClick={() => window.print()}><Printer size={16} /> Print Invoice</button><button type="button" className="btn btn-secondary" onClick={() => setCurrentBill(null)}>Close</button></div>
-          </div>
-          <article className="bill-print-area">
-            <div className="bill-print-title">TAX INVOICE</div>
-            <header className="bill-print-header">
-              <div><h1>{currentBill.firmName}</h1><p>{currentBill.firmAddress || '-'}</p><p><strong>GSTIN:</strong> {currentBill.firmGstin || '-'} <strong>State Code:</strong> {currentBill.firmStateCode}</p></div>
-              <div className="bill-invoice-number"><strong>Invoice No.</strong><span>{currentBill.billNo}</span><strong>Invoice Date</strong><span>{dateLabel(currentBill.invoiceDate)}</span></div>
-            </header>
-            <div className="bill-party-grid">
-              <div><strong>Bill To</strong><h3>{currentBill.partyName}</h3><p>{currentBill.partyAddress || '-'}</p><p><strong>GSTIN:</strong> {currentBill.partyGstin || '-'} <strong>State Code:</strong> {currentBill.partyStateCode}</p></div>
-              <div><strong>Bill Details</strong><p><strong>Type:</strong> {getBillLabel(currentBill.billType)}</p><p><strong>Inward Date:</strong> {dateLabel(currentBill.inwardDate)}</p><p><strong>Bill No.:</strong> {currentBill.billNo}</p></div>
-            </div>
-            <table className="bill-print-table">
-              <thead><tr><th>#</th><th>Source</th><th>Description of Goods / Services</th><th>HSN/SAC</th><th>Qty</th><th>Rate (₹)</th><th>Amount (₹)</th></tr></thead>
-              <tbody>{currentBillLines.map((line, index) => (
-                <tr key={line.sourceId || index}><td>{index + 1}</td><td>{line.sourceNo || '-'}</td><td>{line.description}</td><td>{line.hsn || '-'}</td><td>{Number(line.quantity).toLocaleString('en-IN', { maximumFractionDigits: 3 })} {line.unit}</td><td>{money(line.rate)}</td><td>{money(line.amount ?? lineAmount(line))}</td></tr>
-              ))}</tbody>
-            </table>
-            <div className="bill-print-bottom">
-              <div className="bill-bank-details"><strong>Bank Details</strong><p>{currentBill.bankDetails || '-'}</p><div className="bill-signature">For {currentBill.firmName}<br /><br /><br />Authorised Signatory</div></div>
-              <div className="bill-print-totals">
-                <div><span>Taxable Amount</span><strong>₹ {money(currentBill.taxableAmount)}</strong></div>
-                {Number(currentBill.cgstAmount) > 0 && <div><span>CGST @ 2.5%</span><strong>₹ {money(currentBill.cgstAmount)}</strong></div>}
-                {Number(currentBill.sgstAmount) > 0 && <div><span>SGST @ 2.5%</span><strong>₹ {money(currentBill.sgstAmount)}</strong></div>}
-                {Number(currentBill.igstAmount) > 0 && <div><span>IGST @ 5%</span><strong>₹ {money(currentBill.igstAmount)}</strong></div>}
-                <div className="bill-print-grand"><span>Grand Total</span><strong>₹ {money(currentBill.totalAmount)}</strong></div>
-              </div>
-            </div>
-            <footer className="bill-print-footer">This is a computer-generated inward bill.</footer>
-          </article>
-        </section>
-      )}
     </div>
   );
 };
