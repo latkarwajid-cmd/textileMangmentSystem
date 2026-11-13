@@ -13,7 +13,8 @@ import {
   TrendingUp,
   PackageCheck,
   AlertCircle,
-  FileText
+  FileText,
+  X
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
 
@@ -86,6 +87,10 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
   const [orderToDelete, setOrderToDelete] = useState(null);
   const [deleteConfirmationStep, setDeleteConfirmationStep] = useState(1);
   const [deleteOrderNumber, setDeleteOrderNumber] = useState('');
+  const [conversionSource, setConversionSource] = useState(null);
+  const [conversionDate, setConversionDate] = useState(new Date().toISOString().split('T')[0]);
+  const [conversionAllocations, setConversionAllocations] = useState([]);
+  const [isConverting, setIsConverting] = useState(false);
   const pageOrders = orders.filter(order => Boolean(order.openOrder) === openOrdersOnly);
 
   const fetchOrders = async () => {
@@ -146,6 +151,10 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (openOrdersOnly && editingOrder?.openOrder && formData.partyId) {
+      addToast('Use Convert to Fabric Order to assign customers while preserving the open-order history.', 'warning');
+      return;
+    }
     try {
       const payload = {
         orderNo: formData.orderNo,
@@ -199,6 +208,74 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
       refreshMasters();
     } catch (err) {
       addToast(err.message || 'Failed to delete order', 'error');
+    }
+  };
+
+  const getAllocatedMeters = openOrder => orders
+    .filter(order => String(order.sourceOpenOrderId) === String(openOrder.orderId) && !order.archived)
+    .reduce((sum, order) => sum + (Number(order.orderedMeters) || 0), 0);
+
+  const openConversionModal = openOrder => {
+    const remaining = Math.max(0, (Number(openOrder.orderedMeters) || 0) - getAllocatedMeters(openOrder));
+    if (remaining <= 0) {
+      addToast('This open order has no meters left to allocate.', 'warning');
+      return;
+    }
+    setConversionSource(openOrder);
+    setConversionDate(new Date().toISOString().split('T')[0]);
+    setConversionAllocations([{
+      orderNo: getNextOrderNo(orders.filter(order => !order.openOrder)),
+      partyId: '',
+      orderedMeters: String(remaining),
+    }]);
+  };
+
+  const updateAllocation = (index, field, value) => {
+    setConversionAllocations(current => current.map((allocation, rowIndex) =>
+      rowIndex === index ? { ...allocation, [field]: value } : allocation
+    ));
+  };
+
+  const addAllocation = () => {
+    const alreadyAllocated = conversionAllocations.reduce(
+      (sum, allocation) => sum + (Number(allocation.orderedMeters) || 0), 0
+    );
+    const remaining = Math.max(
+      0,
+      (Number(conversionSource?.orderedMeters) || 0) - getAllocatedMeters(conversionSource) - alreadyAllocated
+    );
+    setConversionAllocations(current => [...current, {
+      orderNo: getNextOrderNo([...orders.filter(order => !order.openOrder), ...current.map(allocation => ({ orderNo: allocation.orderNo }))]),
+      partyId: '',
+      orderedMeters: remaining > 0 ? String(remaining) : '',
+    }]);
+  };
+
+  const removeAllocation = index => {
+    setConversionAllocations(current => current.filter((_, rowIndex) => rowIndex !== index));
+  };
+
+  const submitConversion = async event => {
+    event.preventDefault();
+    if (!conversionSource) return;
+    setIsConverting(true);
+    try {
+      await api.fabricOrders.convertOpenOrder(conversionSource.orderId, {
+        orderDate: conversionDate,
+        allocations: conversionAllocations.map(allocation => ({
+          orderNo: allocation.orderNo.trim(),
+          partyId: Number(allocation.partyId),
+          orderedMeters: Number(allocation.orderedMeters),
+        })),
+      });
+      addToast('Open order converted to customer fabric order(s)', 'success');
+      setConversionSource(null);
+      await fetchOrders();
+      refreshMasters();
+    } catch (error) {
+      addToast(error.message || 'Failed to convert open order', 'error');
+    } finally {
+      setIsConverting(false);
     }
   };
 
@@ -294,6 +371,8 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
               <option value="IN_PROGRESS">In Progress</option>
               <option value="COMPLETED">Completed</option>
               <option value="CANCELLED">Cancelled</option>
+              {openOrdersOnly && <option value="PARTIALLY_CONVERTED">Partially Converted</option>}
+              {openOrdersOnly && <option value="CONVERTED">Converted</option>}
             </select>
 
           </div>
@@ -318,7 +397,8 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 <th>Rate (₹)</th>
                 <th>Ordered Meters</th>
                 <th>Dispatched</th>
-                <th>Balance (m)</th>
+                {openOrdersOnly && <th>Allocated (m)</th>}
+                <th>{openOrdersOnly ? 'Remaining (m)' : 'Balance (m)'}</th>
                 <th>Order Value</th>
                 <th>Status</th>
                 <th>Complete</th>
@@ -328,13 +408,13 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="13" style={{ textAlign: 'center', padding: '32px' }}>
+                  <td colSpan={openOrdersOnly ? 14 : 13} style={{ textAlign: 'center', padding: '32px' }}>
                     <div className="spinner" style={{ margin: '0 auto' }}></div>
                   </td>
                 </tr>
               ) : displayedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="13" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                  <td colSpan={openOrdersOnly ? 14 : 13} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
                     No fabric orders found. Click 'New Fabric Order' to create one.
                   </td>
                 </tr>
@@ -342,7 +422,8 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 displayedOrders.map((order) => {
                   const ordered = Number(order.orderedMeters) || 0;
                   const dispatched = Number(order.dispatchedMeters) || 0;
-                  const balance = Math.max(0, ordered - dispatched);
+                  const allocated = openOrdersOnly ? getAllocatedMeters(order) : 0;
+                  const balance = Math.max(0, ordered - (openOrdersOnly ? allocated : dispatched));
                   const val = ordered * (Number(order.rate) || 0);
 
                   return (
@@ -350,6 +431,14 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                       <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>
                         {order.orderNo}{order.openOrder ? <span className="badge badge-info" style={{ marginLeft: 6 }}>Open</span> : null}
                         {order.originalOpenOrderNo ? <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Open ID: {order.originalOpenOrderNo}</div> : null}
+                        {openOrdersOnly && getAllocatedMeters(order) > 0 && (
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: 4 }}>
+                            {orders
+                              .filter(converted => String(converted.sourceOpenOrderId) === String(order.orderId) && !converted.archived)
+                              .map(converted => `${converted.orderNo} · ${converted.party?.partyName || 'Customer'} · ${Number(converted.orderedMeters || 0).toLocaleString()} m`)
+                              .join(' | ')}
+                          </div>
+                        )}
                       </td>
                       <td>{formatDate(order.orderDate)}</td>
                       <td style={{ fontWeight: 600 }}>
@@ -365,6 +454,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                       <td style={{ color: dispatched > 0 ? 'var(--color-success)' : 'inherit' }}>
                         {dispatched ? `${dispatched.toLocaleString()} m` : '0 m'}
                       </td>
+                      {openOrdersOnly && <td style={{ fontWeight: 600 }}>{allocated.toLocaleString()} m</td>}
                       <td style={{ fontWeight: 600, color: balance > 0 ? 'var(--color-warning)' : 'var(--text-muted)' }}>
                         {balance.toLocaleString()} m
                       </td>
@@ -385,6 +475,11 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                          {openOrdersOnly && order.openOrder && balance > 0 && (
+                            <button className="btn-icon" onClick={() => openConversionModal(order)} title="Convert to one or more customer fabric orders">
+                              <PackageCheck size={16} />
+                            </button>
+                          )}
                           <button className="btn-icon" onClick={() => openEditModal(order)} title="Edit Order">
                             <Edit2 size={16} />
                           </button>
@@ -412,6 +507,76 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
         </div>
       </div>
 
+      <Modal
+        isOpen={Boolean(conversionSource)}
+        onClose={() => !isConverting && setConversionSource(null)}
+        title={`Convert Open Order ${conversionSource?.orderNo || ''}`}
+        size="lg"
+      >
+        {conversionSource && (
+          <form onSubmit={submitConversion}>
+            <div style={{ marginBottom: 16, padding: 14, borderRadius: 6, background: 'var(--primary-blue-light)' }}>
+              <strong>Open order quantity:</strong> {Number(conversionSource.orderedMeters || 0).toLocaleString()} m
+              <span style={{ marginLeft: 18 }}>
+                <strong>Previously allocated:</strong> {getAllocatedMeters(conversionSource).toLocaleString()} m
+              </span>
+              <span style={{ marginLeft: 18 }}>
+                <strong>Available:</strong> {(Number(conversionSource.orderedMeters || 0) - getAllocatedMeters(conversionSource)).toLocaleString()} m
+              </span>
+              <div style={{ marginTop: 6, color: 'var(--text-muted)' }}>
+                {conversionSource.quality || 'No quality specified'}{conversionSource.supplier?.partyName ? ` | Firm: ${conversionSource.supplier.partyName}` : ''}
+              </div>
+            </div>
+
+            <div className="form-group" style={{ maxWidth: 280, marginBottom: 16 }}>
+              <label>Customer Order Date *</label>
+              <input type="date" className="form-control" value={conversionDate} onChange={event => setConversionDate(event.target.value)} required />
+            </div>
+
+            <div className="table-responsive">
+              <table className="data-table">
+                <thead>
+                  <tr><th>Fabric Order Number *</th><th>Customer Party *</th><th>Meters *</th><th /></tr>
+                </thead>
+                <tbody>
+                  {conversionAllocations.map((allocation, index) => (
+                    <tr key={`conversion-${index}`}>
+                      <td>
+                        <input className="form-control" value={allocation.orderNo} onChange={event => updateAllocation(index, 'orderNo', event.target.value)} required maxLength={50} placeholder="Customer order number" />
+                      </td>
+                      <td>
+                        <select className="form-control" value={allocation.partyId} onChange={event => updateAllocation(index, 'partyId', event.target.value)} required>
+                          <option value="">-- Select Customer --</option>
+                          {customerParties.map(party => <option key={party.partyId} value={party.partyId}>{party.partyName}</option>)}
+                        </select>
+                      </td>
+                      <td>
+                        <input type="number" className="form-control" min="0.001" step="0.001" value={allocation.orderedMeters} onChange={event => updateAllocation(index, 'orderedMeters', event.target.value)} required />
+                      </td>
+                      <td>
+                        {conversionAllocations.length > 1 && <button type="button" className="btn-icon" onClick={() => removeAllocation(index)} title="Remove allocation"><X size={16} /></button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <button type="button" className="btn btn-secondary" style={{ marginTop: 12 }} onClick={addAllocation}>
+              <Plus size={16} /> Add another customer
+            </button>
+            <div style={{ marginTop: 12, color: 'var(--text-muted)' }}>
+              Allocated in this conversion: {conversionAllocations.reduce((sum, allocation) => sum + (Number(allocation.orderedMeters) || 0), 0).toLocaleString()} m
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setConversionSource(null)} disabled={isConverting}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={isConverting || conversionAllocations.length === 0}>
+                {isConverting ? 'Converting...' : 'Create Fabric Order(s)'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       {/* Add / Edit Modal */}
       <Modal
         isOpen={isModalOpen}
@@ -431,7 +596,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 readOnly={openOrdersOnly && !editingOrder}
                 placeholder="e.g. FO-2026-001"
               />
-              {openOrdersOnly && editingOrder?.openOrder && <small style={{ color: 'var(--text-muted)' }}>To assign this open order, select a customer and replace {editingOrder.orderNo} with their order number.</small>}
+              {openOrdersOnly && editingOrder?.openOrder && <small style={{ color: 'var(--text-muted)' }}>Use Convert to Fabric Order to create customer orders while retaining this open-order record.</small>}
             </div>
 
                         <div className="form-group">
@@ -451,12 +616,13 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
 
 
             <div className="form-group col-span-2">
-              <label>Customer / Supplier Party {openOrdersOnly ? '(select when assigned to a customer)' : '*'}</label>
+              <label>Customer / Supplier Party {!openOrdersOnly && '*'}</label>
               <select
                 className="form-control"
                 value={formData.partyId}
                 onChange={(e) => setFormData({ ...formData, partyId: e.target.value })}
-                required={!openOrdersOnly || Boolean(formData.partyId)}
+                disabled={openOrdersOnly}
+                required={!openOrdersOnly}
               >
                 <option value="">-- Select Customer / Supplier Party --</option>
                 {customerParties.map(p => (
@@ -465,6 +631,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                   </option>
                 ))}
               </select>
+              {openOrdersOnly && !editingOrder && <small style={{ color: 'var(--text-muted)' }}>Create the open-order estimate first, then use Convert to Fabric Order to assign one or more customers.</small>}
             </div>
 
             <div className="form-group">
@@ -487,7 +654,11 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 onChange={(e) => setFormData({ ...formData, tickitId: e.target.value })}
               >
                 <option value="">-- Select Tickit --</option>
-                {tickits.map(tickit => <option key={tickit.tickitId} value={tickit.tickitId}>{tickit.tickitName}</option>)}
+                {tickits.map(tickit => (
+                  <option key={tickit.tickitId} value={tickit.tickitId}>
+                    {tickit.tickitName}{tickit.party?.partyName ? ` · ${tickit.party.partyName}` : ''}
+                  </option>
+                ))}
               </select>
             </div>
 

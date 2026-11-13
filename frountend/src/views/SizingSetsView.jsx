@@ -1274,7 +1274,9 @@ export const SizingSetsView = () => {
       orderFirmName: '',
       quality: '',
       lasa: '',
-      cone: ''
+      cone: '',
+      countId: '',
+      tickitId: ''
     }));
     setOrderQualityOptions([]);
 
@@ -1314,8 +1316,8 @@ export const SizingSetsView = () => {
         quality: details.quality || prev.quality,
         lasa: details.lasa || prev.lasa,
         cone: details.cone ?? prev.cone,
-        countId: details.countId || prev.countId,
-        tickitId: details.tickitId || prev.tickitId
+        countId: details.countId ?? order?.count?.countId ?? '',
+        tickitId: details.tickitId ?? order?.tickit?.tickitId ?? ''
       }));
       setTaraPartRows(prev => prev.map(row => row.orderNo ? row : ({
         ...row,
@@ -1354,7 +1356,8 @@ export const SizingSetsView = () => {
           orderFirmName: local.supplier?.partyName || '',
           quality: local.quality || '',
           lasa: local.lasa || '',
-          countId: local.count?.countId || ''
+          countId: local.count?.countId || '',
+          tickitId: local.tickit?.tickitId || ''
         }));
         setTaraPartRows(prev => prev.map(row => row.orderNo ? row : ({
           ...row,

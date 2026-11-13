@@ -25,6 +25,10 @@ public class YarnInward {
     @JoinColumn(name = "order_id")
     private FabricOrder order;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "yarn_booking_id")
+    private YarnBooking yarnBooking;
+
     @Column(name = "inward_date", nullable = false)
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate inwardDate;

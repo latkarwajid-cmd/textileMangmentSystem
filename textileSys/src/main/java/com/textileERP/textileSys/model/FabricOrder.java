@@ -38,6 +38,9 @@ public class FabricOrder {
     @Column(name = "original_open_order_no", length = 50)
     private String originalOpenOrderNo;
 
+    @Column(name = "source_open_order_id")
+    private Long sourceOpenOrderId;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "count_id")
     private YarnCount count;

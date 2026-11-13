@@ -15,6 +15,8 @@ public interface YarnInwardRepository extends JpaRepository<YarnInward, Long> {
 
     List<YarnInward> findByOrderOrderId(Long orderId);
 
+    boolean existsByYarnBookingYarnBookingId(Long yarnBookingId);
+
     List<YarnInward> findByCountCountId(Long countId);
 
     List<YarnInward> findByTickitTickitId(Long tickitId);

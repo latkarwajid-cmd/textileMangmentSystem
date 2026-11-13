@@ -146,7 +146,7 @@ const TickitsView = () => {
 
       await fetchTickits();
 
-      refreshMasters();
+      await refreshMasters();
 
     } catch (err) {
 
@@ -184,7 +184,7 @@ const TickitsView = () => {
 
       await fetchTickits();
 
-      refreshMasters();
+      await refreshMasters();
 
     } catch (err) {
 

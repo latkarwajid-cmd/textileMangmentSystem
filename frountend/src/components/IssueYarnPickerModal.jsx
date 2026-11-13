@@ -1,6 +1,7 @@
 import { CheckCircle2, Loader2, Package, Search } from 'lucide-react';
 import { Modal } from './Modal';
 import { CalculatorInput } from './CalculatorInput';
+import { SelectionButton } from './SelectionButton';
 
 export const IssueYarnPickerModal = ({
   isOpen,
@@ -64,7 +65,7 @@ export const IssueYarnPickerModal = ({
           <table className="data-table">
             <thead>
               <tr>
-                <th style={{ width: 45, textAlign: 'center' }}>Select</th>
+                <th style={{ width: 100, textAlign: 'center' }}>Select</th>
                 {showSetNo && <th>Set No</th>}
                 <th>Serial</th>
                 <th>Type</th>
@@ -100,7 +101,11 @@ export const IssueYarnPickerModal = ({
               ) : rows.map(row => (
                 <tr key={row.key}>
                   <td style={{ textAlign: 'center' }}>
-                    <input type="checkbox" checked={row.checked} onChange={event => onToggle(row.key, event.target.checked)} />
+                    <SelectionButton
+                      selected={row.checked}
+                      onClick={() => onToggle(row.key, !row.checked)}
+                      ariaLabel={`${row.checked ? 'Deselect' : 'Select'} yarn ${row.serialLabel}`}
+                    />
                   </td>
                   {showSetNo && <td>{row.setNo || '-'}</td>}
                   <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>{row.serialLabel}</td>

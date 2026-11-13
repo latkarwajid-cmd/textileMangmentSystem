@@ -32,6 +32,7 @@ const formatDate = (date) => {
 export const YarnInwardView = () => {
   const { currentTab, parties, fabricOrders, tickits, yarnCounts, sizingUnits, yarnStorageLocations, addToast, refreshMasters } = useApp();
   const [inwardList, setInwardList] = useState([]);
+  const [yarnBookings, setYarnBookings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState('ALL');
@@ -41,6 +42,9 @@ export const YarnInwardView = () => {
   const [formData, setFormData] = useState({
     orderId: '',
     inwardDate: new Date().toISOString().split('T')[0],
+    yarnBookingId: '',
+    clearFabricOrder: false,
+    clearYarnBooking: false,
     countId: '',
     tickitId: '',
     supplierId: '',
@@ -76,9 +80,21 @@ export const YarnInwardView = () => {
     }
   }, [addToast]);
 
+  const fetchYarnBookings = useCallback(async () => {
+    try {
+      const data = await api.yarnBookings.getAll();
+      setYarnBookings(Array.isArray(data) ? data : []);
+    } catch (err) {
+      addToast(err.message || 'Failed to fetch yarn bookings', 'error');
+    }
+  }, [addToast]);
+
   useEffect(() => {
-    if (currentTab === 'yarn-inward') fetchInwardList();
-  }, [currentTab, fetchInwardList]);
+    if (currentTab === 'yarn-inward') {
+      fetchInwardList();
+      fetchYarnBookings();
+    }
+  }, [currentTab, fetchInwardList, fetchYarnBookings]);
 
   // Real-time calculation effect
   useEffect(() => {
@@ -103,7 +119,7 @@ export const YarnInwardView = () => {
     const bags = Number(formData.bags);
     const weightPerBag = Number(formData.weightPerBag);
     const calculatedWeight = bags > 0 && weightPerBag > 0
-      ? String(Math.round(bags * weightPerBag))
+      ? String(Number((bags * weightPerBag).toFixed(3)))
       : '';
 
     setFormData(prev => prev.weightKg === calculatedWeight
@@ -115,7 +131,7 @@ export const YarnInwardView = () => {
     const bags = Number(formData.bags);
     const conePerBag = Number(formData.conePerBag);
     const totalCones = bags > 0 && conePerBag >= 0 && formData.conePerBag !== ''
-      ? String(Math.round(bags * conePerBag))
+      ? String(Number((bags * conePerBag).toFixed(3)))
       : '';
 
     setFormData(prev => prev.yCone === totalCones
@@ -124,6 +140,7 @@ export const YarnInwardView = () => {
   }, [formData.bags, formData.conePerBag]);
 
   const selectedOrder = fabricOrders.find(o => String(o.orderId) === String(formData.orderId));
+  const selectedBooking = yarnBookings.find(booking => String(booking.yarnBookingId) === String(formData.yarnBookingId));
   const yarnSupplierParties = parties.filter(party =>
     party.status !== false
     && ['SUPPLIER', 'CUSTOMER'].includes(String(party.partyType || '').trim().toUpperCase())
@@ -136,17 +153,37 @@ export const YarnInwardView = () => {
   const handleOrderChange = orderNo => {
     const order = fabricOrders.find(item => item.orderNo?.trim().toLowerCase() === orderNo.trim().toLowerCase());
     const orderTickitId = order?.tickit?.tickitId;
-    const hasActiveOrderTickit = orderTickitId != null
-      && tickits.some(tickit => String(tickit.tickitId) === String(orderTickitId));
-    if (orderTickitId != null && !hasActiveOrderTickit) {
-      addToast(`Fabric order ${order.orderNo} refers to missing Tickit ${orderTickitId}; cleared it from Yarn Inward.`, 'warning');
-    }
+    const hasOrderTickit = orderTickitId != null;
     setFormData(prev => ({
       ...prev,
       orderId: order?.orderId || '',
+      yarnBookingId: '',
+      clearFabricOrder: false,
+      clearYarnBooking: Boolean(prev.yarnBookingId) || Boolean(editingItem?.yarnBooking?.yarnBookingId),
       countId: order?.count?.countId || '',
-      tickitId: hasActiveOrderTickit ? String(orderTickitId) : '',
+      tickitId: hasOrderTickit ? String(orderTickitId) : '',
       supplierId: order?.party?.partyId || '',
+    }));
+  };
+
+  const handleBookingChange = bookingId => {
+    const booking = yarnBookings.find(item => String(item.yarnBookingId) === String(bookingId));
+    setFormData(prev => ({
+      ...prev,
+      orderId: '',
+      yarnBookingId: booking?.yarnBookingId || '',
+      clearFabricOrder: Boolean(booking),
+      clearYarnBooking: !booking && Boolean(editingItem?.yarnBooking?.yarnBookingId),
+      supplierId: booking?.supplier?.partyId || prev.supplierId,
+      countId: booking?.count?.countId || '',
+      tickitId: booking?.tickit?.tickitId || '',
+      bags: booking?.bags ?? '',
+      conePerBag: booking?.conePerBag ?? '',
+      yCone: booking?.totalCones ?? '',
+      weightPerBag: booking?.weightPerBag ?? '',
+      weightKg: booking?.weightKg ?? '',
+      rate: booking?.rate ?? '',
+      gstPercent: booking?.gstPercent ?? '5',
     }));
   };
 
@@ -154,6 +191,9 @@ export const YarnInwardView = () => {
     setEditingItem(null);
     setFormData({
       orderId: '',
+      yarnBookingId: '',
+      clearFabricOrder: false,
+      clearYarnBooking: false,
       inwardDate: new Date().toISOString().split('T')[0],
       countId: '',
       tickitId: '',
@@ -178,6 +218,9 @@ export const YarnInwardView = () => {
     setEditingItem(item);
     setFormData({
       orderId: item.order?.orderId || '',
+      yarnBookingId: item.yarnBooking?.yarnBookingId || '',
+      clearFabricOrder: false,
+      clearYarnBooking: false,
       inwardDate: formatDate(item.inwardDate),
       countId: item.count?.countId || '',
       tickitId: item.tickit?.tickitId || '',
@@ -204,6 +247,9 @@ export const YarnInwardView = () => {
     try {
       const payload = {
         orderId: formData.orderId ? Number(formData.orderId) : null,
+        yarnBookingId: formData.yarnBookingId ? Number(formData.yarnBookingId) : null,
+        clearFabricOrder: formData.clearFabricOrder,
+        clearYarnBooking: formData.clearYarnBooking,
         inwardDate: formData.inwardDate || null,
         countId: formData.countId ? Number(formData.countId) : null,
         tickitId: formData.tickitId ? Number(formData.tickitId) : null,
@@ -260,11 +306,12 @@ export const YarnInwardView = () => {
   const filteredList = inwardList.filter(item => {
     // Dyeing receipts and other unlinked receive lots remain in inventory for issue
     // workflows, but do not belong in the order-based Yarn Inward register.
-    if (item.type?.trim().toUpperCase() === 'DYED' || !item.order?.orderId) return false;
+    if (item.type?.trim().toUpperCase() === 'DYED' || (!item.order?.orderId && !item.yarnBooking?.yarnBookingId)) return false;
 
     const matchesSearch = 
       item.billNo?.toLowerCase().includes(search.toLowerCase()) ||
       item.order?.orderNo?.toLowerCase().includes(search.toLowerCase()) ||
+      item.yarnBooking?.bookingNo?.toLowerCase().includes(search.toLowerCase()) ||
       item.supplier?.partyName?.toLowerCase().includes(search.toLowerCase()) ||
       item.count?.countName?.toLowerCase().includes(search.toLowerCase()) ||
       item.tickit?.tickitName?.toLowerCase().includes(search.toLowerCase()) ||
@@ -357,7 +404,11 @@ export const YarnInwardView = () => {
                 filteredList.map((item) => (
                   <tr key={item.yarnInwardId}>
                     <td>
-                      {item.order?.orderNo ? (
+                      {item.yarnBooking?.bookingNo ? (
+                        <span className="badge badge-info" style={{ fontWeight: 700 }}>
+                          {item.yarnBooking.bookingNo}
+                        </span>
+                      ) : item.order?.orderNo ? (
                         <span className="badge badge-info" style={{ fontWeight: 700 }}>
                           {item.order.orderNo}
                         </span>
@@ -427,6 +478,23 @@ export const YarnInwardView = () => {
               onChange={handleOrderChange}
               className="col-span-2"
             />
+
+            <div className="form-group col-span-2">
+              <label>Yarn Booking (Optional)</label>
+              <select
+                className="form-control"
+                value={formData.yarnBookingId || ''}
+                onChange={event => handleBookingChange(event.target.value)}
+              >
+                <option value="">-- Select Existing Booking --</option>
+                {yarnBookings.filter(booking => booking.status !== 'CANCELLED').map(booking => (
+                  <option key={booking.yarnBookingId} value={booking.yarnBookingId}>
+                    {booking.bookingNo} | {booking.supplier?.partyName || 'Supplier'} | {booking.count?.countName || 'Count'} | {booking.weightKg} kg ({booking.status})
+                  </option>
+                ))}
+              </select>
+              {selectedBooking && <small style={{ color: 'var(--text-muted)' }}>Booking quantities are copied into this inward as a starting point. Adjust the fields below to match the actual received goods.</small>}
+            </div>
 
             {/* Instant Order Summary Info Box */}
             {selectedOrder && (
@@ -555,10 +623,14 @@ export const YarnInwardView = () => {
                 onChange={(e) => setFormData({ ...formData, tickitId: e.target.value })}
               >
                 <option value="">-- Select Tickit --</option>
+                {selectedOrder?.tickit
+                  && !tickits.some(tickit => String(tickit.tickitId) === String(selectedOrder.tickit.tickitId))
+                  && <option value={selectedOrder.tickit.tickitId}>
+                    {selectedOrder.tickit.tickitName} · linked to selected order
+                  </option>}
                 {tickits.map(t => (
                   <option key={t.tickitId} value={t.tickitId}>
-                    {t.tickitName} 
-                    {/* ({t.party?.partyName || 'Party'}) */}
+                    {t.tickitName}{t.party?.partyName ? ` · ${t.party.partyName}` : ''}
                   </option>
                 ))}
               </select>

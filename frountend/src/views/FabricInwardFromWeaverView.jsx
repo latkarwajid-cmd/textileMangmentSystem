@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Edit2, Eye, PackageCheck, Plus, Save, Spar
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
+import { SelectionButton } from '../components/SelectionButton';
 
 const emptyForm = () => ({
   sizingSetId: '',
@@ -15,7 +16,6 @@ const emptyForm = () => ({
   meter: '',
   weight: '',
   weightGramPerMeter: '',
-  fold: '',
   tagaRows: [emptyTagaRow()],
 });
 
@@ -230,7 +230,6 @@ export const FabricInwardFromWeaverView = () => {
       meter: record.meter ?? '',
       weight: record.weight ?? '',
       weightGramPerMeter: calculateWeightGramPerMeter(record.weight, record.meter),
-      fold: record.fold ?? '',
       tagaRows: Array.isArray(record.tagaRows) && record.tagaRows.length ? record.tagaRows.map(row => ({
         tagaNo: row.tagaNo ?? '', meter: row.meter ?? '', weight: row.weight ?? '', gram: row.gram ?? '', lNo: row.lNo ?? '',
       })) : [emptyTagaRow()],
@@ -278,7 +277,6 @@ export const FabricInwardFromWeaverView = () => {
         meter: Number(form.meter),
         weight: Number(form.weight),
         weightGramPerMeter: form.weightGramPerMeter === '' ? null : Number(form.weightGramPerMeter),
-        fold: form.fold === '' ? null : Number(form.fold),
         tagaRows: tagaRows
           .filter(row => row.tagaNo || row.meter || row.weight || row.gram || row.lNo)
           .map((row, index) => ({
@@ -433,13 +431,12 @@ export const FabricInwardFromWeaverView = () => {
                 <th>Meter</th>
                 <th>Weight (Kg)</th>
                 <th>Weight (Gram / Meter)</th>
-                <th>Fold</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="14" style={{ textAlign: 'center', padding: 28 }}>Loading fabric inward records...</td></tr>
+                <tr><td colSpan="13" style={{ textAlign: 'center', padding: 28 }}>Loading fabric inward records...</td></tr>
               ) : records.length ? records.map((record, index) => (
                 <tr key={record.fabricInwardId}>
                   <td>{index + 1}</td>
@@ -454,7 +451,6 @@ export const FabricInwardFromWeaverView = () => {
                   <td>{record.meter ?? '-'}</td>
                   <td>{record.weight ?? '-'}</td>
                   <td>{record.weightGramPerMeter ?? '-'}</td>
-                  <td>{record.fold ?? '-'}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button type="button" className="btn-icon" title="View record" onClick={() => setViewingRecord(record)}><Eye size={15} /></button>
@@ -464,7 +460,7 @@ export const FabricInwardFromWeaverView = () => {
                   </td>
                 </tr>
               )) : (
-                <tr><td colSpan="14" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>No fabric inward records yet.</td></tr>
+                <tr><td colSpan="13" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>No fabric inward records yet.</td></tr>
               )}
             </tbody>
           </table>
@@ -527,7 +523,13 @@ export const FabricInwardFromWeaverView = () => {
                     <tbody>
                       {selectedSetRowsForWeaver.map(row => (
                         <tr key={row.beamId}>
-                          <td><input type="checkbox" checked={selectedAllocationIds.includes(String(row.beamId))} onChange={() => toggleAllocationSelection(row.beamId)} /></td>
+                          <td>
+                            <SelectionButton
+                              selected={selectedAllocationIds.includes(String(row.beamId))}
+                              onClick={() => toggleAllocationSelection(row.beamId)}
+                              ariaLabel={`${selectedAllocationIds.includes(String(row.beamId)) ? 'Deselect' : 'Select'} beam allocation ${row.beamId}`}
+                            />
+                          </td>
                           <td>{row.orderNo || '-'}</td>
                           <td>{row.setNo || '-'}</td>
                           <td>{row.weaverName || '-'}</td>
@@ -583,10 +585,6 @@ export const FabricInwardFromWeaverView = () => {
             <div className="form-group">
               <label>Weight Gram per Meter *</label>
               <input type="number" min="0" step="0.001" className="form-control" value={form.weightGramPerMeter} readOnly placeholder="Calculated from weight and meter" />
-            </div>
-            <div className="form-group">
-              <label>Fold</label>
-              <input type="number" min="0" step="0.001" className="form-control" value={form.fold} onChange={event => setForm(previous => ({ ...previous, fold: event.target.value }))} />
             </div>
           </div>
           <div className="section-card" style={{ marginTop: 18 }}>
@@ -662,7 +660,6 @@ export const FabricInwardFromWeaverView = () => {
               ['Set No', viewingRecord.setNo || viewingRecord.sizingSet?.setNo],
               ['Inward Date', viewingRecord.inwardDate],
               ['P.S / Challan No.', viewingRecord.challanNo],
-              ['Fold', viewingRecord.fold],
               ['Order No', viewingRecord.orderNo],
               ['Customer', viewingRecord.sizingSet?.order?.party?.partyName || viewingRecord.sizingSet?.party?.partyName],
               ['Weaver', getRecordWeaverName(viewingRecord, beamRecords)],

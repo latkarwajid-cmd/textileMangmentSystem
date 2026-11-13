@@ -1,6 +1,7 @@
 package com.textileERP.textileSys.controller;
 
 import com.textileERP.textileSys.dto.FabricOrderDto;
+import com.textileERP.textileSys.dto.OpenFabricOrderConversionDto;
 import com.textileERP.textileSys.dto.OrderDetailsDto;
 import com.textileERP.textileSys.model.FabricOrder;
 import com.textileERP.textileSys.service.FabricOrderService;
@@ -64,6 +65,14 @@ public class FabricOrderController {
             @RequestBody FabricOrderDto request) {
         FabricOrder updatedOrder = fabricOrderService.updateOrder(id, request);
         return ResponseEntity.ok(updatedOrder);
+    }
+
+    @PostMapping("/{id}/convert-open-order")
+    public ResponseEntity<List<FabricOrder>> convertOpenOrder(
+            @PathVariable Long id,
+            @RequestBody OpenFabricOrderConversionDto request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(fabricOrderService.convertOpenOrder(id, request));
     }
 
     // DELETE
