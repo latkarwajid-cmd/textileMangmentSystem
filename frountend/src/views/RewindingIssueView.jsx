@@ -178,7 +178,6 @@ export const RewindingIssueView = () => {
   const filteredIssueRows = useMemo(() => {
     const query = search.trim().toLowerCase();
     return issueRows.filter(row => {
-      if (sourceFilter !== 'all' && row.sourceType !== sourceFilter) return false;
       if (!query) return true;
 
       const haystack = [

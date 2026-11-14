@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import logoImg from '../assets/logo.webp';
+import sawaLogo from '../assets/sawa-logo.svg';
 import { 
   LayoutDashboard, 
   Users, 
@@ -20,11 +20,27 @@ import {
   Truck,
   ClipboardCheck,
   ReceiptText,
-  LogOut
+  LogOut,
+  ChevronsLeft,
+  ChevronsRight,
+  PanelLeftClose,
+  ChevronDown,
+  Folder
 } from 'lucide-react';
 
-export const Sidebar = ({ onLogout }) => {
+export const Sidebar = ({
+  onLogout,
+  sidebarWidth,
+  isCollapsed,
+  isOpen,
+  setSidebarWidth,
+  setIsCollapsed,
+  setIsOpen,
+}) => {
   const { currentTab, setCurrentTab } = useApp();
+  const [isResizing, setIsResizing] = useState(false);
+  const [openSections, setOpenSections] = useState(() => new Set(['Overview', 'Masters', 'Transactions', 'Bills', 'Report']));
+  const resizeStart = useRef(null);
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Overview' },
@@ -56,22 +72,106 @@ export const Sidebar = ({ onLogout }) => {
   ];
 
   const sections = ['Overview', 'Masters', 'Transactions', 'Bills', 'Report'];
+  const startResize = event => {
+    event.preventDefault();
+    resizeStart.current = { x: event.clientX, width: sidebarWidth };
+    setIsResizing(true);
+  };
+
+  useEffect(() => {
+    if (!isResizing) return undefined;
+    const handleMove = event => {
+      const start = resizeStart.current;
+      if (!start) return;
+      const nextWidth = start.width + event.clientX - start.x;
+      if (nextWidth < 150) {
+        setIsCollapsed(true);
+        setSidebarWidth(200);
+      } else {
+        setIsCollapsed(false);
+        setSidebarWidth(Math.min(380, Math.max(200, nextWidth)));
+      }
+    };
+    const stopResize = () => {
+      resizeStart.current = null;
+      setIsResizing(false);
+    };
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', stopResize);
+    return () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', stopResize);
+    };
+  }, [isResizing, setIsCollapsed, setSidebarWidth]);
+
+  const toggleSection = section => {
+    setOpenSections(previous => {
+      const next = new Set(previous);
+      if (next.has(section)) next.delete(section);
+      else next.add(section);
+      return next;
+    });
+  };
 
   return (
-    <aside className="sidebar">
+    <aside
+      className={`sidebar ${isResizing ? 'is-resizing' : ''} ${isCollapsed ? 'sidebar-collapsed' : ''} ${!isOpen ? 'sidebar-closed' : ''}`}
+      style={{ width: isOpen ? (isCollapsed ? 72 : sidebarWidth) : 0 }}
+    >
       <div className="sidebar-header">
-        <img src={logoImg} alt="Textile Logo" className="sidebar-logo" />
+        <img
+          src={sawaLogo}
+          alt="SAWA Logo"
+          className="sidebar-logo h-10 w-10 object-contain shrink-0"
+          style={{ filter: 'brightness(0) invert(1)' }}
+        />
         <div className="sidebar-title">
-          <h2>Textile ERP</h2>
-          <span>Management</span>
+          <h2 className="text-white font-bold text-lg tracking-wider leading-tight">SAWA</h2>
+          <span className="text-sky-400 font-semibold text-[11px] tracking-widest uppercase">TEXTILE ERP</span>
         </div>
+        {!isCollapsed && isOpen && (
+          <div className="sidebar-header-actions">
+            <button type="button" className="sidebar-control" onClick={() => setIsCollapsed(true)} title="Collapse sidebar" aria-label="Collapse sidebar">
+              <ChevronsLeft size={17} />
+            </button>
+            <button type="button" className="sidebar-control" onClick={() => setIsOpen(false)} title="Close sidebar" aria-label="Close sidebar">
+              <PanelLeftClose size={17} />
+            </button>
+          </div>
+        )}
+        {isCollapsed && isOpen && (
+          <div className="sidebar-header-actions">
+            <button type="button" className="sidebar-control" onClick={() => setIsCollapsed(false)} title="Expand sidebar" aria-label="Expand sidebar">
+              <ChevronsRight size={17} />
+            </button>
+            <button type="button" className="sidebar-control" onClick={() => setIsOpen(false)} title="Close sidebar" aria-label="Close sidebar">
+              <PanelLeftClose size={17} />
+            </button>
+          </div>
+        )}
       </div>
 
       <nav className="sidebar-nav">
         {sections.map(section => (
           <React.Fragment key={section}>
-            <div className="nav-section-label">{section}</div>
-            {navItems
+            {!isCollapsed && (
+              <button type="button" className="nav-section-label" onClick={() => toggleSection(section)}>
+                <span><Folder size={14} />{section}</span>
+                <ChevronDown size={14} className={openSections.has(section) ? '' : 'section-closed'} />
+              </button>
+            )}
+            {isCollapsed && (
+              <button
+                type="button"
+                className="nav-section-mini"
+                onClick={() => setIsCollapsed(false)}
+                title={`Expand ${section}`}
+                aria-label={`Expand ${section}`}
+              >
+                <Folder size={15} />
+              </button>
+            )}
+            {(isCollapsed || openSections.has(section)) && navItems
               .filter(item => item.section === section)
               .map(item => {
                 const Icon = item.icon;
@@ -79,8 +179,10 @@ export const Sidebar = ({ onLogout }) => {
                 return (
                   <button
                     key={item.id}
-                    className={`nav-item ${isActive ? 'active' : ''}`}
+                    className={`nav-item ${isCollapsed ? 'nav-item-mini' : ''} ${isActive ? 'active' : ''}`}
                     onClick={() => setCurrentTab(item.id)}
+                    title={isCollapsed ? item.label : undefined}
+                    aria-label={item.label}
                   >
                     <Icon size={17} />
                     <span>{item.label}</span>
@@ -101,6 +203,7 @@ export const Sidebar = ({ onLogout }) => {
           <span>Log out</span>
         </button>
       </div>
+      {isOpen && !isCollapsed && <div className="sidebar-resize-handle" onMouseDown={startResize} />}
     </aside>
   );
 };

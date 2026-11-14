@@ -279,7 +279,7 @@ export const BeamInwardView = () => {
   const [initialDraft] = useState(readBeamInwardDraft);
 
   // Active Main Navigation: 'entry' | 'history' | 'flange-tracker'
-  const [activeTab, setActiveTab] = useState('entry');
+  const [activeTab, setActiveTab] = useState('history');
 
   // Entry Sub-Tabs: 'white-slip' (Beams Grid) | 'pink-slip' (Yarn Reconciliation)
   const [entrySubTab, setEntrySubTab] = useState(() => initialDraft?.entrySubTab || 'white-slip');

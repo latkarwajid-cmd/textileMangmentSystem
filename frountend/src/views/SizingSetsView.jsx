@@ -313,7 +313,7 @@ export const SizingSetsView = () => {
     useState('');
 
   const [editorOpen, setEditorOpen] =
-    useState(() => Boolean(initialDraft?.editorOpen));
+    useState(false);
 
   const [editingSet, setEditingSet] =
     useState(() => initialDraft?.editingSet || null);
@@ -2645,17 +2645,8 @@ export const SizingSetsView = () => {
           );
 
 
-      const matchesType =
-        issueTypeFilter ===
-          'all' ||
-
-        row.sourceType ===
-          issueTypeFilter;
-
-
       return (
-        matchesSearch &&
-        matchesType
+        matchesSearch
       );
 
     });

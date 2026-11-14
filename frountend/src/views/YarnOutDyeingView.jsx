@@ -142,10 +142,9 @@ export const YarnOutDyeingView = () => {
   const filteredStockRows = useMemo(() => {
     const query = stockSearch.trim().toLowerCase();
     return stockRows.filter(row => (
-      (stockSourceFilter === 'all' || row.sourceType === stockSourceFilter) &&
       [row.serialLabel, row.setNo, row.countName, row.tickitName, row.inwardDate].some(value => String(value || '').toLowerCase().includes(query))
     ));
-  }, [stockRows, stockSearch, stockSourceFilter]);
+  }, [stockRows, stockSearch]);
 
   const finishStockSelection = () => {
     const selected = stockRows.filter(row => row.checked && Number(row.issueBags) > 0);

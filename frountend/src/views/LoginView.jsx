@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { LockKeyhole, Shirt } from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
+import sawaLogo from '../assets/sawa-logo.svg';
 
 export const LoginView = ({ onLogin }) => {
   const [email, setEmail] = useState('');
@@ -23,7 +24,7 @@ export const LoginView = ({ onLogin }) => {
   return (
     <main className="login-screen">
       <section className="login-card" aria-labelledby="login-heading">
-        <div className="login-brand-icon"><Shirt size={26} aria-hidden="true" /></div>
+        <img src={sawaLogo} alt="SAWA Logo" className="login-brand-logo h-28 w-auto mx-auto mb-4 rounded-xl" />
         <p className="login-eyebrow">Textile Management System</p>
         <h1 id="login-heading">Welcome back</h1>
         <p className="login-subtitle">Sign in to continue to your workspace.</p>

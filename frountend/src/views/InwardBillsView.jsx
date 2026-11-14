@@ -607,12 +607,12 @@ export const InwardBillsView = () => {
           <label className="form-group"><span>Broker Name</span><input className="form-control" value={brokerName} onChange={event => setBrokerName(event.target.value)} /></label>
           <label className="form-group"><span>Credit Days</span><input type="number" min="0" className="form-control" value={creditDays} onChange={event => setCreditDays(event.target.value)} /><small>Due: {dueDateLabel || '-'}</small></label>
         </div>
-        <details className="bill-transport"><summary><Truck size={15} /> Transport Details</summary><div className="bill-header-grid">
+        <div className="bill-transport"><div className="bill-transport-heading"><Truck size={15} /> <span>Transport Details</span></div><div className="bill-header-grid">
           {[
             ['gatepassNo', 'Gatepass No'], ['lrNo', 'L.R. No'], ['vehicleNo', 'Vehicle No'], ['driverNo', 'Driver No'], ['ewayBillNo', 'E-Way Bill No'],
           ].map(([field, label]) => <label className="form-group" key={field}><span>{label}</span><input className="form-control" value={transport[field]} onChange={event => setTransport(previous => ({ ...previous, [field]: event.target.value }))} /></label>)}
           <label className="form-group"><span>R.C.M.</span><select className="form-control" value={transport.rcm} onChange={event => setTransport(previous => ({ ...previous, rcm: event.target.value }))}><option>Yes</option><option>No</option></select></label>
-        </div></details>
+        </div></div>
         {billType !== 'OTHER' && <><div className="bill-selection-heading">
           <div><h4 style={{ margin: 0 }}>Select Inward Records</h4><small>Records are filtered by bill type and party.</small></div>
           <label className="bill-search"><Search size={16} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search challan, date or description" aria-label="Search inward records" /></label>
