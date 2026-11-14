@@ -249,7 +249,7 @@ export const WeftDispatchView = () => {
       setStock(sortIssueStockRows([...a,...b,...weavingRows]));setQuery('');setSourceFilter('all');setModal(true);
     } catch(e){addToast(e.message||'Unable to load yarn stock','error');} finally{setLoadingStock(false);}
   };
-  const filtered=stock.filter(x=>(sourceFilter==='all'||x.sourceType===sourceFilter)&&`${x.serialLabel} ${x.setNo} ${x.countName} ${x.tickitName} ${x.supplierName} ${x.inwardDate}`.toLowerCase().includes(query.toLowerCase()));
+  const filtered=stock.filter(x=>`${x.serialLabel} ${x.setNo} ${x.countName} ${x.tickitName} ${x.supplierName} ${x.inwardDate}`.toLowerCase().includes(query.toLowerCase()));
   const toggle=(key,checked)=>setStock(rows=>rows.map(x=>x.key!==key?x:{...x,checked,issueBags:checked?String(x.remainingBags):'',issueCones:checked?String(x.cones):'',issueWeightKg:checked?x.weightKg:0}));
   const changeBags=(key,value)=>setStock(rows=>rows.map(x=>{if(x.key!==key)return x;if(value==='')return {...x,issueBags:'',issueWeightKg:0};const n=Math.max(0,Math.min(Number(value)||0,x.remainingBags));return {...x,issueBags:String(n),issueWeightKg:n*x.weightPerBag};}));
   const changeCones=(key,value)=>setStock(rows=>rows.map(x=>x.key!==key?x:{...x,issueCones:value===''?'':String(Math.max(0,Math.min(Number(value)||0,x.cones)))}));

@@ -1,4 +1,5 @@
 import { CheckCircle2, Loader2, Package, Search } from 'lucide-react';
+import { useMemo } from 'react';
 import { Modal } from './Modal';
 import { CalculatorInput } from './CalculatorInput';
 import { SelectionButton } from './SelectionButton';
@@ -22,11 +23,48 @@ export const IssueYarnPickerModal = ({
   weavingSetNo = '',
 }) => {
   const columnCount = 11 + (showSetNo ? 1 : 0) + (showConeDetails ? 2 : 0) + (showSizingType ? 1 : 0);
+  const filterCards = [
+    { value: 'all', label: 'All Stock', matches: () => true },
+    { value: 'yarnIn', label: 'Fresh Yarn Inward', shortLabel: 'YIn', matches: row => row.sourceType === 'yarnIn' && row.origin !== 'rewinding' },
+    { value: 'rewinding', label: 'Rewinded Yarn', matches: row => row.sourceType === 'yarnIn' && row.origin === 'rewinding' },
+    { value: 'sizingIn', label: 'Sizing Return', shortLabel: 'SIn', matches: row => row.sourceType === 'sizingIn' && String(row.sizingType || '').toLowerCase() !== 'kharad' },
+    { value: 'remaining', label: 'Kharad / Remaining', matches: row => row.sourceType === 'weavingRemainder' || String(row.sizingType || '').toLowerCase() === 'kharad' },
+  ];
+  const normalizedSearch = search.trim().toLowerCase();
+  const activeCard = filterCards.find(card => card.value === sourceFilter) || filterCards[0];
+  const visibleRows = useMemo(() => rows.filter(row => {
+    if (!activeCard.matches(row)) return false;
+    if (!normalizedSearch) return true;
+    return [
+      row.serialLabel,
+      row.sourceLabel,
+      row.type,
+      row.setNo,
+      row.countName,
+      row.tickitName,
+      row.supplierName,
+      row.inwardDate,
+    ].join(' ').toLowerCase().includes(normalizedSearch);
+  }), [rows, activeCard, normalizedSearch]);
+  const selectedSummary = useMemo(() => rows.reduce((summary, row) => {
+    if (!row.checked) return summary;
+    summary.lots += 1;
+    summary.bags += Number(row.issueBags || 0);
+    return summary;
+  }, { lots: 0, bags: 0 }), [rows]);
+
+  const getCardSummary = card => {
+    const matchingRows = rows.filter(card.matches);
+    return {
+      lots: matchingRows.length,
+      bags: matchingRows.reduce((total, row) => total + Number(row.remainingBags || 0), 0),
+    };
+  };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Issue Yarn" size="lg">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+      <div className="issue-yarn-picker">
+        <div className="issue-yarn-picker-search">
           <div className="search-box" style={{ flex: 1, minWidth: 220 }}>
             <Search size={16} />
             <input
@@ -36,32 +74,38 @@ export const IssueYarnPickerModal = ({
               onChange={event => onSearchChange(event.target.value)}
             />
           </div>
-          <select
-            className="form-control"
-            value={sourceFilter}
-            onChange={event => onSourceFilterChange(event.target.value)}
-            style={{ maxWidth: 180 }}
-          >
-            <option value="all">All Stock</option>
-            <option value="yarnIn">Fresh Yarn</option>
-            <option value="sizingIn">Returned Yarn</option>
-            <option value="weavingRemainder">Yarn Remaining from Weaving</option>
-          </select>
         </div>
 
-        <div className="section-card-header" style={{ padding: '4px 0' }}>
-          <h4 style={{ margin: 0 }}>
-            {sourceFilter === 'weavingRemainder'
+        <div className="issue-yarn-filter-tabs" role="tablist" aria-label="Available yarn stock source">
+          {filterCards.map(card => (
+            <button
+              type="button"
+              key={card.value}
+              className={`issue-yarn-filter-card ${sourceFilter === card.value ? 'active' : ''}`}
+              onClick={() => onSourceFilterChange(card.value)}
+              role="tab"
+              aria-selected={sourceFilter === card.value}
+            >
+              <span>{card.label}{card.shortLabel ? ` (${card.shortLabel})` : ''}</span>
+              <strong>{getCardSummary(card).lots}</strong>
+              <small>{getCardSummary(card).bags.toFixed(2)} bags</small>
+            </button>
+          ))}
+        </div>
+
+        <div className="issue-yarn-picker-heading">
+          <h4>
+            {sourceFilter === 'remaining'
               ? `Yarn Remaining from Weaving${weavingSetNo ? ` — Set ${weavingSetNo}` : ''}`
               : 'Available Yarn Stock'}
           </h4>
           <span>
-            {sourceFilter === 'weavingRemainder'
+            {sourceFilter === 'remaining'
               ? 'Remaining amount by yarn count and source gatepass'
               : 'Select stock by source, count, and gatepass'}
           </span>
         </div>
-        <div className="table-responsive">
+        <div className="table-responsive issue-yarn-picker-table">
           <table className="data-table">
             <thead>
               <tr>
@@ -90,7 +134,7 @@ export const IssueYarnPickerModal = ({
                     <div>Loading available yarn...</div>
                   </td>
                 </tr>
-              ) : rows.length === 0 ? (
+              ) : visibleRows.length === 0 ? (
                 <tr>
                   <td colSpan={columnCount} style={{ textAlign: 'center', padding: 35, color: 'var(--text-muted)' }}>
                     <Package size={28} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
@@ -98,7 +142,7 @@ export const IssueYarnPickerModal = ({
                     <div style={{ fontSize: '0.8rem', marginTop: 4 }}>No available yarn matches this selection.</div>
                   </td>
                 </tr>
-              ) : rows.map(row => (
+              ) : visibleRows.map(row => (
                 <tr key={row.key}>
                   <td style={{ textAlign: 'center' }}>
                     <SelectionButton
@@ -108,7 +152,7 @@ export const IssueYarnPickerModal = ({
                     />
                   </td>
                   {showSetNo && <td>{row.setNo || '-'}</td>}
-                  <td style={{ fontWeight: 700, color: 'var(--primary-blue-dark)' }}>{row.serialLabel}</td>
+                  <td><span className="badge badge-info">{row.serialLabel}</span></td>
                   <td><span className={`badge ${row.type === 'RETURNED' ? 'badge-warning' : 'badge-success'}`}>{row.sourceLabel || row.type || 'FRESH'}</span></td>
                   {showSizingType && (() => {
                     const type = row.sizingType || '';
@@ -158,7 +202,12 @@ export const IssueYarnPickerModal = ({
           </table>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+        <div className="issue-yarn-picker-footer">
+          <span>
+            <strong>{selectedSummary.lots}</strong> selected lots
+            <span className="issue-yarn-picker-footer-divider">·</span>
+            <strong>{selectedSummary.bags.toFixed(3)}</strong> bags/kg
+          </span>
           <button type="button" className="btn btn-primary" onClick={onDone}>
             <CheckCircle2 size={16} /> <span>Done</span>
           </button>

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Settings, RefreshCw } from 'lucide-react';
+import { Settings, RefreshCw, PanelLeft } from 'lucide-react';
 import { Modal } from './Modal';
 
-export const Header = () => {
+export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
   const { currentTab, apiUrl, updateApiUrl, refreshMasters, loadingMasters } = useApp();
   const [showSettings, setShowSettings] = useState(false);
   const [tempUrl, setTempUrl] = useState(apiUrl);
@@ -39,6 +39,15 @@ export const Header = () => {
     <>
       <header className="top-header">
         <div className="header-title">
+          <button
+            type="button"
+            className="btn-icon header-sidebar-toggle"
+            onClick={onToggleSidebar}
+            title={isSidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Open sidebar (Ctrl+B)'}
+            aria-label={isSidebarOpen ? 'Hide sidebar' : 'Open sidebar'}
+          >
+            <PanelLeft size={18} />
+          </button>
           <h1>{getTabTitle(currentTab)}</h1>
         </div>
 

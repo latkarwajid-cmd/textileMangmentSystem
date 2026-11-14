@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -35,6 +35,33 @@ import { api } from './services/api';
 
 const MainContent = ({ onLogout }) => {
   const { currentTab } = useApp();
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('sidebarWidth'));
+    return Number.isFinite(saved) && saved >= 200 && saved <= 380 ? saved : 260;
+  });
+  const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === 'true');
+  const [isOpen, setIsOpen] = useState(() => localStorage.getItem('sidebarOpen') !== 'false');
+
+  useEffect(() => {
+    localStorage.setItem('sidebarWidth', String(sidebarWidth));
+    localStorage.setItem('sidebarCollapsed', String(isCollapsed));
+    localStorage.setItem('sidebarOpen', String(isOpen));
+  }, [sidebarWidth, isCollapsed, isOpen]);
+
+  const toggleSidebar = useCallback(() => {
+    setIsOpen(open => !open);
+  }, []);
+
+  useEffect(() => {
+    const handleShortcut = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [toggleSidebar]);
 
   const preventNegativeNumberInput = event => {
     if (event.target.matches('input[type="number"]') && ['-', 'e', 'E'].includes(event.key)) {
@@ -80,9 +107,20 @@ const MainContent = ({ onLogout }) => {
 
   return (
     <div className="app-layout">
-      <Sidebar onLogout={onLogout} />
-      <div className="main-wrapper">
-        <Header />
+      <Sidebar
+        onLogout={onLogout}
+        sidebarWidth={sidebarWidth}
+        isCollapsed={isCollapsed}
+        isOpen={isOpen}
+        setSidebarWidth={setSidebarWidth}
+        setIsCollapsed={setIsCollapsed}
+        setIsOpen={setIsOpen}
+      />
+      <div
+        className="main-wrapper"
+        style={{ marginLeft: isOpen ? `${isCollapsed ? 72 : sidebarWidth}px` : 0 }}
+      >
+        <Header onToggleSidebar={toggleSidebar} isSidebarOpen={isOpen} />
         <ErrorBoundary>
           <div
             className="view-panel view-panel-active"
