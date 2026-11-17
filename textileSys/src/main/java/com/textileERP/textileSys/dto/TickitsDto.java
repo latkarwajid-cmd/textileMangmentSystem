@@ -9,5 +9,4 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class TickitsDto {
     private String tickitName;
-    private Long partyId;
 }

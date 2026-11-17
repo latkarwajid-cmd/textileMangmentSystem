@@ -14,7 +14,7 @@ import org.hibernate.annotations.NotFoundAction;
 @Table(
     name = "tickits",
     uniqueConstraints = {
-        @UniqueConstraint(name = "uk_tickit_party", columnNames = {"tickit_name", "party_id"})
+        @UniqueConstraint(name = "uk_tickit_name", columnNames = {"tickit_name"})
     }
 )
 public class Tickits {
@@ -27,8 +27,8 @@ public class Tickits {
     @Column(name = "tickit_name", length = 100, nullable = false)
     private String tickitName;
 //
-    @ManyToOne(fetch = FetchType.EAGER, optional = false)
-    @JoinColumn(name = "party_id", nullable = false)
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "party_id")
     @NotFound(action = NotFoundAction.IGNORE)
     private Parties party;
 

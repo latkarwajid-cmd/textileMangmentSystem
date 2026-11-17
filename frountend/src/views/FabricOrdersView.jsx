@@ -92,6 +92,10 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
   const [conversionAllocations, setConversionAllocations] = useState([]);
   const [isConverting, setIsConverting] = useState(false);
   const pageOrders = orders.filter(order => Boolean(order.openOrder) === openOrdersOnly);
+  const qualitySuggestions = [...new Set(orders
+    .map(order => String(order.quality || '').trim())
+    .filter(Boolean))]
+    .sort((first, second) => first.localeCompare(second));
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -667,10 +671,14 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
               <input
                 type="text"
                 className="form-control"
+                list="fabric-quality-suggestions"
                 value={formData.quality}
                 onChange={(e) => setFormData({ ...formData, quality: e.target.value })}
                 placeholder="e.g. 60x60/92x88 Cambric 58 inch"
               />
+              <datalist id="fabric-quality-suggestions">
+                {qualitySuggestions.map(quality => <option key={quality} value={quality} />)}
+              </datalist>
             </div>
 
             <div className="form-group">

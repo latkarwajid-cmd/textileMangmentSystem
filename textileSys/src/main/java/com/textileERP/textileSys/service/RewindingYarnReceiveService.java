@@ -119,6 +119,7 @@ public class RewindingYarnReceiveService {
             RewindingYarnReceiveLineDto line = validateLine(lineDto);
             String packageType = line.getPackageType().toUpperCase(Locale.ROOT);
             BigDecimal packages = line.getPackagesCount();
+            BigDecimal noOfCones = line.getNoOfCones();
             BigDecimal weight = line.getGrossWeightKg();
 
                 com.textileERP.textileSys.dto.YarnInwardDto inventoryDto = new com.textileERP.textileSys.dto.YarnInwardDto();
@@ -134,8 +135,8 @@ public class RewindingYarnReceiveService {
                     line.getDestinationWarehouse() == null ? "Main Raw Yarn Warehouse" : line.getDestinationWarehouse())
                     .map(x -> x.getStorageLocationId()).orElse(null));
                 inventoryDto.setBillNo(issue.getGetpassNo() + "-" + receive.getLines().size());
-                inventoryDto.setOriginalYCone(packageType.equals("CONES") ? packages : BigDecimal.ZERO);
-                inventoryDto.setYCone(packageType.equals("CONES") ? packages : BigDecimal.ZERO);
+                inventoryDto.setOriginalYCone(noOfCones);
+                inventoryDto.setYCone(noOfCones);
                 inventoryDto.setRemark(line.getCountAndTicket());
                 inventoryDto.setRemark2("Rewound yarn received from " + issue.getGetpassNo());
                 YarnInward inventory = yarnInwardService.createYarnInward(inventoryDto);
@@ -145,6 +146,7 @@ public class RewindingYarnReceiveService {
             entityLine.setPackageType(packageType);
             entityLine.setCountAndTicket(line.getCountAndTicket());
             entityLine.setPackagesCount(packages);
+            entityLine.setNoOfCones(noOfCones);
             entityLine.setGrossWeightKg(weight);
             entityLine.setDestinationWarehouse(line.getDestinationWarehouse());
             entityLine.setRemark(line.getRemark());
@@ -162,6 +164,9 @@ public class RewindingYarnReceiveService {
         }
         if (line.getPackagesCount() == null || line.getPackagesCount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new RuntimeException("Packages count must be greater than zero");
+        }
+        if (line.getNoOfCones() == null || line.getNoOfCones().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RuntimeException("Number of cones must be greater than zero");
         }
         if (line.getGrossWeightKg() == null || line.getGrossWeightKg().compareTo(BigDecimal.ZERO) <= 0) {
             throw new RuntimeException("Received gross weight must be greater than zero");

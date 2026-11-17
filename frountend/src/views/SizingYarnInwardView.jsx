@@ -72,6 +72,8 @@ const parseTaraPartRows = details => {
   }
 };
 
+const SIZING_COUNT_CONSTANT = 1693.33;
+
 const getMeasureEndsProduct = (details, totalEnds, fallbackMeasure, setType) => {
   if (setType === 'SPLIT_SET' || setType === 'MULTIPLE_TYPE') {
     try {
@@ -554,7 +556,7 @@ export const SizingYarnInwardView = () => {
         && usedMeasure > 0
         && allocatedEnds > 0
         && netYarnConsumed > 0
-        ? measureEndsProduct / (1693.33 * netYarnConsumed)
+        ? measureEndsProduct / (SIZING_COUNT_CONSTANT * netYarnConsumed)
         : null;
       const tickit = tickits.find(item => String(item.tickitId) === String(group.tickitId));
       return {
@@ -585,7 +587,7 @@ export const SizingYarnInwardView = () => {
     const usedMeasureTimesEnds = Number(formData.sizingMeasureEndsProduct) || 0;
     const netYarnConsumed = reconciliationSummary.consumed;
     if (!reconciliationSummary.returnWeightsComplete || usedMeasureTimesEnds <= 0 || netYarnConsumed <= 0) return null;
-    return usedMeasureTimesEnds / (1693.33 * netYarnConsumed);
+    return usedMeasureTimesEnds / (SIZING_COUNT_CONSTANT * netYarnConsumed);
   })();
   const sizingCountForSave = formData.setType === 'MULTIPLE_TYPE'
     ? multipleSizingCountEffective

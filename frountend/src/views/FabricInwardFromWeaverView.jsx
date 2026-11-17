@@ -476,7 +476,7 @@ export const FabricInwardFromWeaverView = () => {
                 <option value="">Select a weaver from Beam Inward</option>
                 {weaversForAvailableSelection.map(weaver => (
                   <option key={weaver.key} value={weaver.name}>
-                    {`${weaver.name} · ${weaver.totalMeter.toFixed(3)} m total beam meter`}
+                    {`${weaver.name} · ${weaver.totalMeter.toFixed(2)} m total beam meter`}
                   </option>
                 ))}
               </select>
@@ -499,13 +499,13 @@ export const FabricInwardFromWeaverView = () => {
               <div style={{ gridColumn: '1 / -1' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
                   <div style={{ padding: 12, borderRadius: 8, background: '#eff6ff', color: '#1d4ed8' }}>
-                    <strong>{selectedWeaver.name} · Total meter for selected allocation</strong><div>{allocatedMeters.toFixed(3)} m</div>
+                    <strong>{selectedWeaver.name} · Total meter for selected allocation</strong><div>{allocatedMeters.toFixed(2)} m</div>
                   </div>
                   <div style={{ padding: 12, borderRadius: 8, background: '#f5f3ff', color: '#6d28d9' }}>
-                    <strong><CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />Received for selected quality</strong><div>{receivedMeters.toFixed(3)} m</div>
+                    <strong><CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />Received for selected quality</strong><div>{receivedMeters.toFixed(2)} m</div>
                   </div>
                   <div style={{ padding: 12, borderRadius: 8, background: remainingMeters > 0 ? '#f0fdf4' : '#fef2f2', color: remainingMeters > 0 ? '#15803d' : '#b91c1c' }}>
-                    <strong>{remainingMeters > 0 ? <CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} /> : <AlertTriangle size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />}Remaining</strong><div>{remainingMeters.toFixed(3)} m</div>
+                    <strong>{remainingMeters > 0 ? <CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} /> : <AlertTriangle size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />}Remaining</strong><div>{remainingMeters.toFixed(2)} m</div>
                   </div>
                 </div>
                 <div className="table-responsive" style={{ marginTop: 12 }}>
@@ -534,7 +534,7 @@ export const FabricInwardFromWeaverView = () => {
                           <td>{row.setNo || '-'}</td>
                           <td>{row.weaverName || '-'}</td>
                           <td>{row.quality || '-'}</td>
-                          <td>{Number(row.meter || 0).toFixed(3)}</td>
+                          <td>{Number(row.meter || 0).toFixed(2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -637,7 +637,7 @@ export const FabricInwardFromWeaverView = () => {
                 <tfoot>
                   <tr>
                     <th colSpan="2">Total ({tagaTotals.taga} Taga)</th>
-                    <th>{tagaTotals.meter.toFixed(3)}</th>
+                    <th>{tagaTotals.meter.toFixed(2)}</th>
                     <th>{tagaTotals.weight.toFixed(3)}</th>
                     <th colSpan="3"></th>
                   </tr>

@@ -5,7 +5,7 @@ import { api } from '../services/api';
 
 const today = () => new Date().toISOString().split('T')[0];
 const emptyLine = (countAndTicket = '') => ({
-  packageType: 'CONES', countAndTicket, packagesCount: '', grossWeightKg: '',
+  countAndTicket, packagesCount: '', noOfCones: '', grossWeightKg: '',
   destinationWarehouse: 'Main Raw Yarn Warehouse', remark: '',
 });
 
@@ -87,8 +87,8 @@ export const RewindingYarnView = () => {
   const handleSave = async event => {
     event.preventDefault();
     if (!entry || entry.status?.toUpperCase() === 'COMPLETED') return;
-    const validLines = lines.filter(line => Number(line.packagesCount) > 0 && Number(line.grossWeightKg) > 0);
-    if (!validLines.length) { addToast('Enter package count and gross weight for at least one received row', 'error'); return; }
+    const validLines = lines.filter(line => Number(line.packagesCount) > 0 && Number(line.noOfCones) > 0 && Number(line.grossWeightKg) > 0);
+    if (!validLines.length) { addToast('Enter package count, number of cones, and gross weight for at least one received row', 'error'); return; }
     if (shortage < -0.000001) { addToast('Received, scrap and balance return weight cannot exceed issued weight', 'error'); return; }
     try {
       setSaving(true);
@@ -97,7 +97,7 @@ export const RewindingYarnView = () => {
         returnedEmptyCones: Number(returnedEmptyCones) || 0,
         scrapWeightKg: Number(scrapWeightKg) || 0,
         balanceReturnWeightKg: Number(balanceReturnWeightKg) || 0,
-        lines: validLines.map(line => ({ ...line, packagesCount: Number(line.packagesCount), grossWeightKg: Number(line.grossWeightKg) })),
+        lines: validLines.map(line => ({ ...line, packageType: 'CONES', packagesCount: Number(line.packagesCount), noOfCones: Number(line.noOfCones), grossWeightKg: Number(line.grossWeightKg) })),
       });
       addToast('Yarn received from rewinding and stock updated successfully', 'success');
       setEntry(null); setReceipt(null); setLines([emptyLine()]);
@@ -195,7 +195,7 @@ export const RewindingYarnView = () => {
             </div>
             <div className="section-card" style={{ marginTop: 20 }}>
               <div className="section-card-header" style={{ padding: '12px 16px' }}><h4 style={{ margin: 0 }}>Received Yarn Summary</h4></div>
-              <div className="table-responsive"><table className="data-table"><thead><tr><th>Package Type</th><th>Count & Ticket</th><th>Packages / Boxes</th><th>Gross Weight (Kg)</th><th>Destination Warehouse</th><th>Remark</th></tr></thead><tbody>{(receipt?.lines || []).map(line => <tr key={line.rewindingYarnReceiveLineId}><td>{line.packageType}</td><td>{line.countAndTicket || '-'}</td><td>{line.packagesCount}</td><td>{Number(line.grossWeightKg || 0).toFixed(3)}</td><td>{line.destinationWarehouse || '-'}</td><td>{line.remark || '-'}</td></tr>)}</tbody></table></div>
+              <div className="table-responsive"><table className="data-table"><thead><tr><th>Count & Ticket</th><th>Packages / Boxes</th><th>No. of Cones</th><th>Gross Weight (Kg)</th><th>Destination Warehouse</th><th>Remark</th></tr></thead><tbody>{(receipt?.lines || []).map(line => <tr key={line.rewindingYarnReceiveLineId}><td>{line.countAndTicket || '-'}</td><td>{line.packagesCount}</td><td>{Number(line.noOfCones || 0)}</td><td>{Number(line.grossWeightKg || 0).toFixed(3)}</td><td>{line.destinationWarehouse || '-'}</td><td>{line.remark || '-'}</td></tr>)}</tbody><tfoot><tr><td style={{ fontWeight: 700 }}>Received Total</td><td style={{ fontWeight: 700 }}>{(receipt?.lines || []).reduce((sum, line) => sum + (Number(line.packagesCount) || 0), 0).toFixed(3)}</td><td style={{ fontWeight: 700 }}>{(receipt?.lines || []).reduce((sum, line) => sum + (Number(line.noOfCones) || 0), 0)}</td><td style={{ fontWeight: 700 }}>{completedReceivedWeight.toFixed(3)} kg</td><td colSpan="2" /></tr></tfoot></table></div>
               <div className="form-grid-4" style={{ padding: 16 }}>
                 <div className="form-group"><label>Returned Empty Cones / Tubes</label><input className="form-control" value={receipt?.returnedEmptyCones || 0} readOnly /></div>
                 <div className="form-group"><label>Scrap Weight (Kg)</label><input className="form-control" value={completedScrapWeight.toFixed(3)} readOnly /></div>
@@ -207,31 +207,17 @@ export const RewindingYarnView = () => {
           </div>
         ) : (
           <form onSubmit={handleSave} style={{ marginTop: 24 }}>
-            <div className="section-card" style={{ background: '#f8fafc', border: '1px solid var(--border-color)' }}>
-              <div className="section-card-header" style={{ padding: '12px 16px' }}><h4 style={{ margin: 0 }}>Issued Baseline</h4><span className={`badge ${entry.status?.toUpperCase() === 'COMPLETED' ? 'badge-success' : 'badge-info'}`}>{entry.status || 'ACTIVE'}</span></div>
-              <div className="form-grid-4" style={{ padding: 16 }}>
-                <div className="form-group"><label>Gatepass Number</label><input className="form-control" value={entry.getpassNo || ''} readOnly /></div>
-                <div className="form-group"><label>Dispatch Date</label><input className="form-control" value={entry.issueDate || ''} readOnly /></div>
-                <div className="form-group"><label>Rewinding Party</label><input className="form-control" value={entry.rewindingName || ''} readOnly /></div>
-                <div className="form-group"><label>Expected Output</label><input className="form-control" value={expectedOutput || '-'} readOnly /></div>
-                <div className="form-group"><label>Issued Count / Ticket</label><input className="form-control" value={countAndTicket || '-'} readOnly /></div>
-                <div className="form-group"><label>Issued Bags</label><input className="form-control" value={issuedBags} readOnly /></div>
-                <div className="form-group"><label>Issued Cones</label><input className="form-control" value={issuedCones} readOnly /></div>
-                <div className="form-group"><label>Total Issued Weight (Kg)</label><input className="form-control" value={issuedWeight.toFixed(3)} readOnly /></div>
-              </div>
-            </div>
-
             <div className="section-card" style={{ marginTop: 20 }}>
               <div className="section-card-header" style={{ padding: '12px 16px' }}><h4 style={{ margin: 0 }}>Received Yarn</h4><button type="button" className="btn btn-secondary btn-sm" onClick={() => setLines(previous => [...previous, emptyLine()])}><Plus size={14} /> Add Row</button></div>
-              <div className="table-responsive"><table className="data-table"><thead><tr><th>Package Type</th><th>Count & Ticket</th><th>Packages / Boxes</th><th>Gross Weight (Kg)</th><th>Destination Warehouse</th><th>Remark</th><th>Action</th></tr></thead><tbody>{lines.map((line, index) => <tr key={index}>
-                <td><select className="form-control" value={line.packageType} onChange={event => updateLine(index, 'packageType', event.target.value)}><option value="CONES">Cones</option><option value="PIRN">PIRN</option><option value="CHEESE">Cheese</option></select></td>
+              <div className="table-responsive"><table className="data-table"><thead><tr><th>Count & Ticket</th><th>Packages / Boxes</th><th>No. of Cones</th><th>Gross Weight (Kg)</th><th>Destination Warehouse</th><th>Remark</th><th>Action</th></tr></thead><tbody>{lines.map((line, index) => <tr key={index}>
                 <td><input className="form-control" value={line.countAndTicket} onChange={event => updateLine(index, 'countAndTicket', event.target.value)} placeholder="Count & Ticket" /></td>
                 <td><input type="number" min="0" step="0.001" className="form-control" value={line.packagesCount} onChange={event => updateLine(index, 'packagesCount', event.target.value)} /></td>
+                <td><input type="number" min="0" step="1" className="form-control" value={line.noOfCones} onChange={event => updateLine(index, 'noOfCones', event.target.value)} /></td>
                 <td><input type="number" min="0" step="0.001" className="form-control" value={line.grossWeightKg} onChange={event => updateLine(index, 'grossWeightKg', event.target.value)} /></td>
                 <td><select className="form-control" value={line.destinationWarehouse} onChange={event => updateLine(index, 'destinationWarehouse', event.target.value)}><option>Main Raw Yarn Warehouse</option><option>Shed 1 Raw Storage</option><option>Shed 2 Raw Storage</option>{yarnStorageLocations.map(location => <option key={location.locationId} value={location.locationName}>{location.locationName}</option>)}</select></td>
                 <td><input className="form-control" value={line.remark} onChange={event => updateLine(index, 'remark', event.target.value)} /></td>
                 <td><button type="button" className="btn-icon" title="Remove row" onClick={() => setLines(previous => previous.length === 1 ? [emptyLine()] : previous.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={15} /></button></td>
-              </tr>)}</tbody><tfoot><tr style={{ background: '#f8fafc' }}><td colSpan="2" style={{ textAlign: 'right', fontWeight: 700 }}>Received Total</td><td style={{ fontWeight: 700 }}>{lines.reduce((sum, line) => sum + (Number(line.packagesCount) || 0), 0).toFixed(3)}</td><td style={{ fontWeight: 700 }}>{receivedWeight.toFixed(3)} kg</td><td colSpan="3" /></tr></tfoot></table></div>
+              </tr>)}</tbody><tfoot><tr style={{ background: '#f8fafc' }}><td style={{ textAlign: 'right', fontWeight: 700 }}>Received Total</td><td style={{ fontWeight: 700 }}>{lines.reduce((sum, line) => sum + (Number(line.packagesCount) || 0), 0).toFixed(3)}</td><td style={{ fontWeight: 700 }}>{lines.reduce((sum, line) => sum + (Number(line.noOfCones) || 0), 0)}</td><td style={{ fontWeight: 700 }}>{receivedWeight.toFixed(3)} kg</td><td colSpan="3" /></tr></tfoot></table></div>
             </div>
 
             <div className="section-card" style={{ marginTop: 20 }}>

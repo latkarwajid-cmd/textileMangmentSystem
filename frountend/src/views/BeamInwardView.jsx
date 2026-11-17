@@ -365,10 +365,6 @@ export const BeamInwardView = () => {
       };
     });
   }, [activeSizingSet, header.totalEnds, tickits, yarnCounts]);
-  const beamReadySizingSets = sizingSets.filter(set =>
-    getSizingMeasureSources(set).some(source => source.capacity > 0)
-  );
-
   useEffect(() => {
     setBeamRows(rows => rows.map((row, index) =>
       row.beamNo === String(index + 1)
@@ -434,6 +430,16 @@ export const BeamInwardView = () => {
   const [viewBeamModal, setViewBeamModal] = useState(null);
   const [editBeamModal, setEditBeamModal] = useState(null);
   const [editForm, setEditForm] = useState(null);
+  const editingSizingSetId = editBeamModal?.sizingSet?.sizingSetId
+    || editForm?.sizingSetId
+    || '';
+  const beamReadySizingSets = sizingSets.filter(set => {
+    const status = String(set.status || '').toUpperCase();
+    const isActive = status === 'OPEN' || status === 'IN_PROGRESS';
+    const isEditingCurrentSet = String(set.sizingSetId) === String(editingSizingSetId);
+    return (isActive || isEditingCurrentSet)
+      && getSizingMeasureSources(set).some(source => source.capacity > 0);
+  });
 
   const handleTotalEndsKeyDown = event => {
     if (event.key !== 'Enter' || !event.currentTarget.value.trim().startsWith('=')) return;

@@ -12,13 +12,7 @@ public interface TickitsRepository extends JpaRepository<Tickits, Long> {
     // Get only active tickits
     List<Tickits> findByActiveTrue();
 
-    List<Tickits> findByPartyPartyIdAndActiveTrue(Long partyId);
+    boolean existsByTickitNameIgnoreCase(String tickitName);
 
-    // Check duplicate tickit name while creating
-    boolean existsByTickitNameIgnoreCaseAndPartyPartyId(String tickitName, Long partyId);
-
-    // Check duplicate tickit name while updating
-    // Excludes the current tickit ID
-    boolean existsByTickitNameIgnoreCaseAndPartyPartyIdAndTickitIdNot(
-            String tickitName, Long partyId, Long tickitId);
+    boolean existsByTickitNameIgnoreCaseAndTickitIdNot(String tickitName, Long tickitId);
 }

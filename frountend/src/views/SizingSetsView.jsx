@@ -860,7 +860,7 @@ export const SizingSetsView = () => {
   const taraValidation = assignedCones === requiredTara
     ? { tone: 'success', message: `Cones assigned (${assignedCones}) exactly match the required Tara (${requiredTara}).` }
     : assignedCones > requiredTara
-      ? { tone: 'warning', message: `Cones assigned (${assignedCones}) are MORE than required Tara (${requiredTara}). Extra cones are being allocated. Is it ok to send?` }
+      ? { tone: 'warning', message: `Cones assigned (${assignedCones}) are MORE than required Tara (${requiredTara}). Extra cones are being allocated. Is it ok to send? Kindly send the fresh balance cones (${assignedCones - requiredTara} cones) back.` }
       : { tone: 'warning', message: `Cones assigned (${assignedCones}) are LESS than required Tara (${requiredTara}). ${requiredTara - assignedCones} more cones are required.` };
   const generatedRemark = taraValidation.message;
 
@@ -1076,6 +1076,13 @@ export const SizingSetsView = () => {
                   line.sourceLabel ||
                   line.sourceFrom ||
                   '-',
+
+                origin:
+                  /rewind/i.test(`${line.serialLabel || ''} ${line.sourceLabel || ''} ${line.sourceFrom || ''}`)
+                    ? 'rewinding'
+                    : /dye/i.test(`${line.serialLabel || ''} ${line.sourceLabel || ''} ${line.sourceFrom || ''}`)
+                      ? 'dyeing'
+                      : '',
 
                 /*
                  * Persisted issue type.
@@ -4371,8 +4378,19 @@ export const SizingSetsView = () => {
                             {/* TYPE */}
 
                             <td>
-                              <span className={`badge ${line.type === 'USED' ? 'badge-warning' : 'badge-success'}`}>
-                                {line.type || line.sourceLabel || 'FRESH'}
+                              <span
+                                 className="badge"
+                                 style={line.origin === 'rewinding'
+                                   ? { background: '#ffedd5', color: '#c2410c', border: '1px solid #fdba74' }
+                                   : line.origin === 'dyeing'
+                                     ? { background: '#e0e7ff', color: '#4338ca', border: '1px solid #a5b4fc' }
+                                     : undefined}
+                              >
+                                {line.origin === 'rewinding'
+                                  ? 'REWINDED'
+                                  : line.origin === 'dyeing'
+                                    ? 'DYED'
+                                    : line.type || line.sourceLabel || 'FRESH'}
                               </span>
                             </td>
 

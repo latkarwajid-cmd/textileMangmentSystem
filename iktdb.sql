@@ -19,13 +19,13 @@ CREATE TABLE parties (
 
 -- =========================================================
 -- 2. TICKITS
--- Tickit belongs to a Party
+-- Tickits are standalone reusable master records
 -- =========================================================
 
 CREATE TABLE tickits (
     tickit_id BIGINT PRIMARY KEY AUTO_INCREMENT,
     tickit_name VARCHAR(100) NOT NULL,
-    party_id BIGINT NOT NULL,
+    party_id BIGINT NULL,
     count_id BIGINT,
     tickit_id BIGINT,
     supplier_id BIGINT,
