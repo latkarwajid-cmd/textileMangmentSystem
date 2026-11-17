@@ -469,7 +469,7 @@ export const FabricInwardFromProcessView = () => {
                             <td>{issue.setNo || issue.sizingSet?.setNo || '-'}</td>
                             <td>{issue.sizingSet?.quality || issue.quality || '-'}</td>
                             <td><span style={{ display: 'inline-block', minWidth: 28, textAlign: 'center', padding: '3px 8px', borderRadius: 20, background: issueLines.length ? '#dcfce7' : '#f1f5f9', color: issueLines.length ? '#15803d' : '#64748b', fontWeight: 600 }}>{issueLines.length}</span></td>
-                            <td>{pendingMeter.toFixed(3)} m</td>
+                            <td>{pendingMeter.toFixed(2)} m</td>
                           </tr>
                         );
                       }) : (
@@ -519,8 +519,8 @@ export const FabricInwardFromProcessView = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 12 }}>
                 {[
                   ['Taga waiting for receipt', processLines.length, '#fef3c7', '#92400e'],
-                  ['Meter sent to process', `${totalSentMeter.toFixed(3)} m`, '#e0f2fe', '#075985'],
-                  ['Received meter so far', `${totalReceivedMeter.toFixed(3)} m`, '#dcfce7', '#166534'],
+                  ['Meter sent to process', `${totalSentMeter.toFixed(2)} m`, '#e0f2fe', '#075985'],
+                  ['Received meter so far', `${totalReceivedMeter.toFixed(2)} m`, '#dcfce7', '#166534'],
                 ].map(([label, value, background, color]) => (
                   <div key={label} style={{ padding: '12px 14px', borderRadius: 10, background, color }}>
                     <small style={{ display: 'block', opacity: .85 }}>{label}</small><strong style={{ display: 'block', marginTop: 3, fontSize: 18 }}>{value}</strong>
@@ -590,7 +590,7 @@ export const FabricInwardFromProcessView = () => {
                             </select>
                           </td>
                           <td>{line?.lNo || '-'}</td>
-                          <td>{Number(line?.meter || 0).toFixed(3)}</td>
+                          <td>{Number(line?.meter || 0).toFixed(2)}</td>
                           <td><input type="number" min="0.001" step="0.001" className="form-control" value={row.receivedMeter} onChange={event => updateReceiptRow(index, event.target.value)} placeholder="Received meter" required /></td>
                           <td><button type="button" className="btn-icon" title="Remove row" onClick={() => removeReceiptRow(index)}><Trash2 size={15} /></button></td>
                         </tr>
@@ -608,7 +608,7 @@ export const FabricInwardFromProcessView = () => {
                 </div>
                 <div className="form-group" style={{ margin: 0 }}>
                   <label htmlFor="process-receipt-shrinkage-meter">Shrinkage Meter</label>
-                  <input id="process-receipt-shrinkage-meter" type="number" className="form-control" value={shrinkageMeter.toFixed(3)} readOnly />
+                  <input id="process-receipt-shrinkage-meter" type="number" className="form-control" value={shrinkageMeter.toFixed(2)} readOnly />
                 </div>
                 <div className="form-group" style={{ margin: 0 }}>
                   <label htmlFor="process-receipt-shrinkage-percent">Shrinkage (%)</label>
@@ -721,7 +721,7 @@ export const FabricInwardFromProcessView = () => {
                     <td>{line.tagaNo || '-'}</td>
                     <td>{line.lNo || '-'}</td>
                     <td>{Number(line.sentMeter || 0).toFixed(3)}</td>
-                    <td>{line.receivedMeter == null ? '-' : Number(line.receivedMeter).toFixed(3)}</td>
+                    <td>{line.receivedMeter == null ? '-' : Number(line.receivedMeter).toFixed(2)}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -730,7 +730,7 @@ export const FabricInwardFromProcessView = () => {
               <strong>Total received meter: </strong>
               {(Number(viewingReceipt.receivedMeter)
                 || (viewingReceipt.lines || []).reduce((total, line) => total + Number(line.receivedMeter || 0), 0)
-              ).toFixed(3)} m
+              ).toFixed(2)} m
             </div>
             <div style={{ marginTop: 6 }}>
               <strong>Shrinkage: </strong>
@@ -738,7 +738,7 @@ export const FabricInwardFromProcessView = () => {
                 (viewingReceipt.lines || []).reduce((total, line) => total + Number(line.sentMeter || 0), 0)
                 - (Number(viewingReceipt.receivedMeter)
                   || (viewingReceipt.lines || []).reduce((total, line) => total + Number(line.receivedMeter || 0), 0))
-              ).toFixed(3)} m
+              ).toFixed(2)} m
             </div>
           </>
         )}

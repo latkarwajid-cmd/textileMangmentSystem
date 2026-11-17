@@ -27,6 +27,7 @@ export const IssueYarnPickerModal = ({
     { value: 'all', label: 'All Stock', matches: () => true },
     { value: 'yarnIn', label: 'Fresh Yarn Inward', shortLabel: 'YIn', matches: row => row.sourceType === 'yarnIn' && row.origin !== 'rewinding' },
     { value: 'rewinding', label: 'Rewinded Yarn', matches: row => row.sourceType === 'yarnIn' && row.origin === 'rewinding' },
+    { value: 'dyeing', label: 'Dyeing Yarn', matches: row => row.origin === 'dyeing' },
     { value: 'sizingIn', label: 'Sizing Return', shortLabel: 'SIn', matches: row => row.sourceType === 'sizingIn' && String(row.sizingType || '').toLowerCase() !== 'kharad' },
     { value: 'remaining', label: 'Kharad / Remaining', matches: row => row.sourceType === 'weavingRemainder' || String(row.sizingType || '').toLowerCase() === 'kharad' },
   ];
@@ -153,7 +154,18 @@ export const IssueYarnPickerModal = ({
                   </td>
                   {showSetNo && <td>{row.setNo || '-'}</td>}
                   <td><span className="badge badge-info">{row.serialLabel}</span></td>
-                  <td><span className={`badge ${row.type === 'RETURNED' ? 'badge-warning' : 'badge-success'}`}>{row.sourceLabel || row.type || 'FRESH'}</span></td>
+                  <td>
+                    <span
+                      className="badge"
+                      style={row.origin === 'rewinding'
+                        ? { background: '#ffedd5', color: '#c2410c', border: '1px solid #fdba74' }
+                        : row.origin === 'dyeing'
+                          ? { background: '#e0e7ff', color: '#4338ca', border: '1px solid #a5b4fc' }
+                          : undefined}
+                    >
+                      {row.origin === 'rewinding' ? 'REWINDED' : row.origin === 'dyeing' ? 'DYED' : row.sourceLabel || row.type || 'FRESH'}
+                    </span>
+                  </td>
                   {showSizingType && (() => {
                     const type = row.sizingType || '';
                     const color = type === 'Full Bag'

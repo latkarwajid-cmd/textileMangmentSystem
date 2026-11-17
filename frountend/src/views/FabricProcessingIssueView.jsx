@@ -290,7 +290,7 @@ export const FabricProcessingIssueView = () => {
                           <td>{record.weaverName || '-'}</td>
                           <td>{record.quality || record.sizingSet?.quality || '-'}</td>
                           <td>{remainingTagaRows.length}</td>
-                          <td>{remainingTagaRows.reduce((total, row) => total + Number(row.meter || 0), 0).toFixed(3)}</td>
+                          <td>{remainingTagaRows.reduce((total, row) => total + Number(row.meter || 0), 0).toFixed(2)}</td>
                         </tr>
                       );
                     }) : (
@@ -312,7 +312,7 @@ export const FabricProcessingIssueView = () => {
                 <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>SOURCE CHALLAN</small><strong>{selectedInward.challanNo || '-'}</strong></div>
                 <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>WEAVER</small><strong>{selectedInward.weaverName || '-'}</strong></div>
                 <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>QUALITY</small><strong>{selectedInward.quality || selectedInward.sizingSet?.quality || '-'}</strong></div>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE METER</small><strong>{Number(selectedInward.meter || 0).toFixed(3)}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE METER</small><strong>{Number(selectedInward.meter || 0).toFixed(2)}</strong></div>
                 <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE WEIGHT (KG)</small><strong>{Number(selectedInward.weight || 0).toFixed(3)}</strong></div>
                 <div className="form-group" style={{ margin: 0, minWidth: 220 }}>
                   <label htmlFor="processing-process-name">Process Name *</label>
@@ -361,7 +361,7 @@ export const FabricProcessingIssueView = () => {
                             </td>
                             <td>{row.srNo ?? '-'}</td>
                             <td>{row.tagaNo || '-'}</td>
-                            <td>{Number(row.meter || 0).toFixed(3)}</td>
+                            <td>{Number(row.meter || 0).toFixed(2)}</td>
                             <td>{Number(row.weight || 0).toFixed(3)}</td>
                             <td>{row.gram ?? '-'}</td>
                             <td>{row.lNo || '-'}</td>
@@ -379,7 +379,7 @@ export const FabricProcessingIssueView = () => {
                       <tfoot>
                         <tr>
                           <th colSpan="3">Selected totals ({selectedTotals.taga} Taga)</th>
-                          <th>{selectedTotals.meter.toFixed(3)}</th>
+                          <th>{selectedTotals.meter.toFixed(2)}</th>
                           <th>{selectedTotals.weight.toFixed(3)}</th>
                           <th colSpan="2"></th>
                         </tr>
@@ -425,7 +425,7 @@ export const FabricProcessingIssueView = () => {
                   <td>{issue.setNo || issue.sizingSet?.setNo || '-'}</td>
                   <td>{[...new Set((issue.lines || []).map(line => line.sourceChallanNo).filter(Boolean))].join(', ') || '-'}</td>
                   <td>{issue.lines?.length || 0}</td>
-                  <td>{(issue.lines || []).reduce((sum, line) => sum + Number(line.meter || 0), 0).toFixed(3)}</td>
+                  <td>{(issue.lines || []).reduce((sum, line) => sum + Number(line.meter || 0), 0).toFixed(2)}</td>
                   <td>{(issue.lines || []).reduce((sum, line) => sum + Number(line.weight || 0), 0).toFixed(3)}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -463,7 +463,7 @@ export const FabricProcessingIssueView = () => {
                     <td>{line.srNo ?? '-'}</td>
                     <td>{line.tagaNo || '-'}</td>
                     <td>{line.lNo || '-'}</td>
-                    <td>{Number(line.meter || 0).toFixed(3)}</td>
+                    <td>{Number(line.meter || 0).toFixed(2)}</td>
                     <td>{Number(line.weight || 0).toFixed(3)}</td>
                     <td>{line.gram ?? '-'}</td>
                   </tr>
@@ -525,7 +525,7 @@ export const FabricProcessingIssueView = () => {
                           <td>{line.tagaNo || '-'}</td>
                           <td>{line.sourceChallanNo || '-'}</td>
                           <td>{line.lNo || '-'}</td>
-                          <td>{Number(line.meter || 0).toFixed(3)}</td>
+                          <td>{Number(line.meter || 0).toFixed(2)}</td>
                           <td>{Number(line.weight || 0).toFixed(3)}</td>
                           <td>{received ? 'Received - receipt link will be removed if unchecked' : retained ? 'Keep' : 'Will be restored to inward'}</td>
                         </tr>

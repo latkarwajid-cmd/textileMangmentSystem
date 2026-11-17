@@ -13,6 +13,7 @@ public class RewindingYarnReceiveLineDto {
     private String packageType;
     private String countAndTicket;
     private BigDecimal packagesCount;
+    private BigDecimal noOfCones;
     private BigDecimal grossWeightKg;
     private String destinationWarehouse;
     private String remark;

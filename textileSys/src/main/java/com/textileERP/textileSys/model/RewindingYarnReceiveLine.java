@@ -32,6 +32,9 @@ public class RewindingYarnReceiveLine {
     @Column(name = "packages_count", precision = 12, scale = 3, nullable = false)
     private BigDecimal packagesCount;
 
+    @Column(name = "no_of_cones", precision = 12, scale = 3, nullable = false)
+    private BigDecimal noOfCones;
+
     @Column(name = "gross_weight_kg", precision = 12, scale = 3, nullable = false)
     private BigDecimal grossWeightKg;
 
