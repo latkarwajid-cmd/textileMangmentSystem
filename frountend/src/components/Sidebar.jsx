@@ -118,6 +118,9 @@ export const Sidebar = ({
       className={`sidebar ${isResizing ? 'is-resizing' : ''} ${isCollapsed ? 'sidebar-collapsed' : ''} ${!isOpen ? 'sidebar-closed' : ''}`}
       style={{ width: isOpen ? (isCollapsed ? 72 : sidebarWidth) : 0 }}
     >
+      <svg className="sidebar-weave-mark" aria-hidden="true" viewBox="0 0 80 80">
+        <path d="M0 10h80M0 30h80M0 50h80M0 70h80M10 0v80M30 0v80M50 0v80M70 0v80" />
+      </svg>
       <div className="sidebar-header">
         <img
           src={sawaLogo}
@@ -127,7 +130,7 @@ export const Sidebar = ({
         />
         <div className="sidebar-title">
           <h2 className="text-white font-bold text-lg tracking-wider leading-tight">SAWA</h2>
-          <span className="text-sky-400 font-semibold text-[11px] tracking-widest uppercase">TEXTILE ERP</span>
+          <span className="font-semibold text-[11px] tracking-widest uppercase">TEXTILE ERP</span>
         </div>
         {!isCollapsed && isOpen && (
           <div className="sidebar-header-actions">
