@@ -4,11 +4,12 @@ import { Modal } from '../components/Modal';
 import { SelectionButton } from '../components/SelectionButton';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayISO;
 const money = value => Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const meters = value => Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const dateValue = value => Array.isArray(value) ? `${value[0]}-${String(value[1]).padStart(2, '0')}-${String(value[2]).padStart(2, '0')}` : String(value || '').slice(0, 10);
+const meters = value => Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
+const dateValue = value => formatDateDDMMYYYY(value);
 const openStatuses = new Set(['OPEN', 'IN_PROGRESS', 'PARTIALLY_DISPATCHED', 'PARTIAL']);
 
 const PrintGatepass = ({ dispatch, order, form, rows, totals }) => {

@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -42,7 +41,6 @@ public class YarnOutDyeing {
     private FabricOrder order;
 
     @Column(name = "out_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate outDate;
 
     @Column(name = "firm_name", length = 150)

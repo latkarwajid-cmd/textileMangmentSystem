@@ -13,13 +13,10 @@ const TABS = [
   { id: 'bills', label: 'Inward Bills', tab: 'bills' },
 ];
 
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
+
 const formatDate = date => {
-  if (!date) return '-';
-  if (Array.isArray(date)) {
-    const [year, month, day] = date;
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  }
-  return String(date).slice(0, 10);
+  return formatDateDDMMYYYY(date);
 };
 
 const toNumber = (...values) => Number(values.find(item => item !== null && item !== undefined && item !== '')) || 0;

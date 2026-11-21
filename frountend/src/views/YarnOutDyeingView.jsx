@@ -6,8 +6,9 @@ import { Modal } from '../components/Modal';
 import { IssueYarnPickerModal } from '../components/IssueYarnPickerModal';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { getSizingYarnReturnIssueDetails, getYarnInwardOrigin, sortIssueStockRows } from '../utils/sizingYarnReturn';
+import { todayISO } from '../utils/dateFormat';
 
-const today = () => new Date().toISOString().split('T')[0];
+const today = todayISO;
 const emptyHeader = { gatePassNo: '', outDate: today(), orderId: '', firmName: '', dyeingUnitId: '', remark: '' };
 const emptyLine = () => ({ key: '', sourceType: '', sourceId: null, setNo: '', serialLabel: '', countId: '', countName: '', tickitId: '', tickitName: '', bags: '', availableBags: '', cone: '', weightKg: '', targetShade: '', dyeingType: 'Cone Dyeing' });
 const nextGatepassNumber = records => {
@@ -74,18 +75,18 @@ export const YarnOutDyeingView = () => {
           const bags = Number(item.bags || 0);
           const weightKg = Number(item.weightKg || 0);
           const origin = getYarnInwardOrigin(item);
-          const originLabel = origin === 'dyeing' ? 'Dyeing' : origin === 'rewinding' ? 'Rewinding' : '';
+          const originLabel = origin === 'dyeing' ? 'Dyeing' : origin === 'rewinding' ? 'Rewinding' : origin === 'weavingRemainder' ? 'Weaving remainder' : '';
           return {
             key: `yarn-${item.yarnInwardId}`,
-            sourceType: 'yarnIn', origin, sourceLabel: 'FRESH', type: 'FRESH',
-            sourceId: item.yarnInwardId, id: item.yarnInwardId, setNo: '-',
-            serialLabel: `${originLabel ? `${originLabel} · ` : ''}${item.billNo || `YIn ${item.yarnInwardId}`}`,
+            sourceType: 'yarnIn', origin, sourceLabel: origin === 'weavingRemainder' ? 'YARN REMAINDER' : 'FRESH', type: origin === 'weavingRemainder' ? 'RETURNED' : 'FRESH',
+            sourceId: item.yarnInwardId, id: item.yarnInwardId, setNo: item.sourceSetNo || '-',
+            serialLabel: `${originLabel ? `${originLabel} · ` : ''}${item.sourceGatepassNo ? `${item.sourceGatepassNo} · ` : ''}${item.billNo || `YIn ${item.yarnInwardId}`}`,
             countId: item.count?.countId || '', countName: item.count?.countName || '-',
             tickitId: item.tickit?.tickitId || '', tickitName: item.tickit?.tickitName || '-',
-            remainingBags: bags, cones: Number(item.yCone || 0),
+            remainingBags: origin === 'weavingRemainder' ? weightKg : bags, cones: Number(item.yCone || 0),
             availableCones: Number(item.yCone || 0),
             conePerBag: item.conePerBag == null ? null : Number(item.conePerBag), sizingType: '',
-            weightPerBag: Number(item.weightPerBag || (bags ? weightKg / bags : 0)),
+            weightPerBag: origin === 'weavingRemainder' ? 1 : Number(item.weightPerBag || (bags ? weightKg / bags : 0)),
             weightKg, inwardDate: item.inwardDate || '', checked: false, issueBags: '', issueCones: '',
           };
         });
@@ -395,7 +396,7 @@ export const YarnOutDyeingView = () => {
                 await fetchAvailableStock();
               }}><Package size={16} /> Issue Yarn</button>}
             </div>
-            <div className="table-responsive"><table className="data-table dyeing-lines-table"><thead><tr><th>Sr. No.</th><th>Count & Ticket</th><th>Issued Bags</th><th>Cones</th><th>Gross Weight (Kg)</th><th>Target Shade / Color Code</th><th>Dyeing Type</th><th>Action</th></tr></thead><tbody>{lines.length === 0 ? <tr><td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-dim)' }}>Click Issue Yarn to select available stock.</td></tr> : lines.map((line, index) => <tr key={line.key || index}><td>{index + 1}{line.isSplit && <span className="badge badge-subtle" style={{ marginLeft: 4 }}>Split</span>}</td><td>{[line.countName, line.tickitName].filter(Boolean).join(' ') || '-'}</td><td>{line.bags}</td><td>{line.cone}</td><td>{line.weightKg}</td><td><input className="form-control" value={line.targetShade} onChange={event => setLines(previous => previous.map((item, lineIndex) => lineIndex === index ? { ...item, targetShade: event.target.value } : item))} placeholder="e.g. Navy 001" /></td><td><select className="form-control" value={line.dyeingType} onChange={event => setLines(previous => previous.map((item, lineIndex) => lineIndex === index ? { ...item, dyeingType: event.target.value } : item))}><option>Cone Dyeing</option><option>Hank Dyeing</option></select></td><td><div style={{ display: 'flex', gap: 4 }}><button type="button" className="btn-icon" title="Split by color" onClick={() => openSplitEditor(line)}>+</button><button type="button" className="btn-icon" title="Remove row" onClick={() => setLines(previous => previous.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div>
+            <div className="table-responsive"><table className="data-table dyeing-lines-table"><thead><tr><th>Sr. No.</th><th>Count & Ticket</th><th>Issued Bags / Kg</th><th>Cones</th><th>Gross Weight (Kg)</th><th>Target Shade / Color Code</th><th>Dyeing Type</th><th>Action</th></tr></thead><tbody>{lines.length === 0 ? <tr><td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-dim)' }}>Click Issue Yarn to select available stock.</td></tr> : lines.map((line, index) => <tr key={line.key || index}><td>{index + 1}{line.isSplit && <span className="badge badge-subtle" style={{ marginLeft: 4 }}>Split</span>}</td><td>{[line.countName, line.tickitName].filter(Boolean).join(' ') || '-'}</td><td>{line.bags}</td><td>{line.cone}</td><td>{line.weightKg}</td><td><input className="form-control" value={line.targetShade} onChange={event => setLines(previous => previous.map((item, lineIndex) => lineIndex === index ? { ...item, targetShade: event.target.value } : item))} placeholder="e.g. Navy 001" /></td><td><select className="form-control" value={line.dyeingType} onChange={event => setLines(previous => previous.map((item, lineIndex) => lineIndex === index ? { ...item, dyeingType: event.target.value } : item))}><option>Cone Dyeing</option><option>Hank Dyeing</option></select></td><td><div style={{ display: 'flex', gap: 4 }}><button type="button" className="btn-icon" title="Split by color" onClick={() => openSplitEditor(line)}>+</button><button type="button" className="btn-icon" title="Remove row" onClick={() => setLines(previous => previous.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div>
             <IssueYarnPickerModal
               isOpen={issuePickerOpen}
               onClose={() => setIssuePickerOpen(false)}

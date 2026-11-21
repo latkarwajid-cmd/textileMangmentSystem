@@ -32,19 +32,15 @@ import {
   Warehouse
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 /* =========================================================
    HELPERS
 ========================================================= */
-const todayDate = () => new Date().toISOString().split('T')[0];
+const todayDate = todayISO;
 
 const formatDate = (date) => {
-  if (!date) return '-';
-  if (Array.isArray(date)) {
-    const [y, m, d] = date;
-    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  }
-  return String(date).substring(0, 10);
+  return formatDateDDMMYYYY(date);
 };
 
 const formatNum = (val, decimals = 2) => {

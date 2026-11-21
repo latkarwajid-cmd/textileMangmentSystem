@@ -3,8 +3,9 @@ import { ArrowDownLeft, Edit2, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
+import { todayISO } from '../utils/dateFormat';
 
-const today = () => new Date().toISOString().split('T')[0];
+const today = todayISO;
 const emptyHeader = { partyGatePassNo: '', gatePassNo: '', receiveDate: today(), remarks: '' };
 
 const numberValue = value => Number(value) || 0;

@@ -17,6 +17,7 @@ export const getSizingYarnReturnIssueDetails = (item) => {
 
 export const getYarnInwardOrigin = item => {
   const details = `${item?.type || ''} ${item?.billNo || ''} ${item?.remark2 || ''}`.toUpperCase();
+  if (details.includes('WEAVING_REMAINDER')) return 'weavingRemainder';
   if (details.includes('DYED')) return 'dyeing';
   if (details.includes('REWOUND') || details.includes('REWIND')) return 'rewinding';
   return 'yarnIn';

@@ -4,7 +4,6 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import com.fasterxml.jackson.annotation.JsonFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -30,7 +29,6 @@ public class YarnInward {
     private YarnBooking yarnBooking;
 
     @Column(name = "inward_date", nullable = false)
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate inwardDate;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -77,6 +75,12 @@ public class YarnInward {
 
     @Column(name = "bill_no", length = 50)
     private String billNo;
+
+    @Column(name = "source_set_no", length = 100)
+    private String sourceSetNo;
+
+    @Column(name = "source_gatepass_no", length = 100)
+    private String sourceGatepassNo;
 
     @Column(name = "rate", precision = 12, scale = 2)
     private BigDecimal rate;

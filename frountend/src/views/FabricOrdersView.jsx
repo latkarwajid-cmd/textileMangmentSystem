@@ -17,15 +17,11 @@ import {
   X
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 // Normalize date from backend: handles both "2024-09-18" string and [2024,9,18] array
 const formatDate = (date) => {
-  if (!date) return '-';
-  if (Array.isArray(date)) {
-    const [y, m, d] = date;
-    return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-  }
-  return String(date).substring(0, 10);
+  return formatDateDDMMYYYY(date);
 };
 
 const getNextOrderNo = (orders) => {
@@ -69,7 +65,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
   const [editingOrder, setEditingOrder] = useState(null);
   const [formData, setFormData] = useState({
     orderNo: '',
-    orderDate: new Date().toISOString().split('T')[0],
+    orderDate: todayISO(),
     partyId: '',
     supplierId: '',
     countId: '',
@@ -88,7 +84,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
   const [deleteConfirmationStep, setDeleteConfirmationStep] = useState(1);
   const [deleteOrderNumber, setDeleteOrderNumber] = useState('');
   const [conversionSource, setConversionSource] = useState(null);
-  const [conversionDate, setConversionDate] = useState(new Date().toISOString().split('T')[0]);
+  const [conversionDate, setConversionDate] = useState(todayISO());
   const [conversionAllocations, setConversionAllocations] = useState([]);
   const [isConverting, setIsConverting] = useState(false);
   const pageOrders = orders.filter(order => Boolean(order.openOrder) === openOrdersOnly);
@@ -117,7 +113,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
     setEditingOrder(null);
     setFormData({
       orderNo: openOrdersOnly ? `OP-${getNextOpenOrderNumber(orders)}` : getNextOrderNo(orders),
-      orderDate: new Date().toISOString().split('T')[0],
+      orderDate: todayISO(),
       partyId: '',
       supplierId: '',
       countId: '',
@@ -226,7 +222,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
       return;
     }
     setConversionSource(openOrder);
-    setConversionDate(new Date().toISOString().split('T')[0]);
+    setConversionDate(todayISO());
     setConversionAllocations([{
       orderNo: getNextOrderNo(orders.filter(order => !order.openOrder)),
       partyId: '',

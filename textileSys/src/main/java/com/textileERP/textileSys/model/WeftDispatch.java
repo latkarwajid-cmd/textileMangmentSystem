@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.*;
@@ -16,7 +15,7 @@ public class WeftDispatch {
  @Column(name="challan_no", nullable=false, unique=true, length=100) private String challanNo;
  @Column(name="internal_gatepass_no", nullable=false, unique=true, length=100) private String internalGatepassNo;
  @Column(name="party_gatepass_no", length=100) private String partyGatepassNo;
- @Column(name="dispatch_date") @JsonFormat(shape=JsonFormat.Shape.STRING, pattern="yyyy-MM-dd") private LocalDate dispatchDate;
+ @Column(name="dispatch_date") private LocalDate dispatchDate;
  @ManyToOne(fetch=FetchType.EAGER) @JoinColumn(name="sizing_set_id", nullable=false) private SizingSet sizingSet;
  @Column(name="set_no", nullable=false, length=100) private String setNo;
  @Column(name="firm_name", length=200) private String firmName;

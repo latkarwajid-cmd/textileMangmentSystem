@@ -492,7 +492,9 @@ public class YarnInwardService {
     }
 
     private boolean isSpecialSourceType(String type) {
-        return "DYED".equalsIgnoreCase(type) || "REWOUND".equalsIgnoreCase(type);
+        return "DYED".equalsIgnoreCase(type)
+                || "REWOUND".equalsIgnoreCase(type)
+                || "WEAVING_REMAINDER".equalsIgnoreCase(type);
     }
 
     private BigDecimal value(BigDecimal amount) {
@@ -892,6 +894,8 @@ public class YarnInwardService {
         entity.setBillNo(
                 dto.getBillNo()
         );
+        entity.setSourceSetNo(dto.getSourceSetNo());
+        entity.setSourceGatepassNo(dto.getSourceGatepassNo());
 
         entity.setRate(
                 dto.getRate()

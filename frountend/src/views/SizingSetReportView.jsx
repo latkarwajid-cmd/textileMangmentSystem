@@ -2,14 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, CalendarDays, Download, FileText, Layers, Printer, Search, Scale, Ruler } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 const formatDate = value => {
-  if (!value) return '-';
-  if (Array.isArray(value)) {
-    const [year, month, day] = value;
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  }
-  return String(value).slice(0, 10);
+  return formatDateDDMMYYYY(value);
 };
 const numeric = value => Number(value) || 0;
 const numberText = value => numeric(value).toLocaleString('en-IN', { maximumFractionDigits: 3 });
