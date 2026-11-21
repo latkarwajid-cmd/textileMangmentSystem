@@ -6,11 +6,12 @@ import { IssueYarnPickerModal } from '../components/IssueYarnPickerModal';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { getSizingYarnReturnIssueDetails, getYarnInwardOrigin, sortIssueStockRows } from '../utils/sizingYarnReturn';
 import { Modal } from '../components/Modal';
+import { todayISO } from '../utils/dateFormat';
 
 const emptyForm = {
   getpassNo: '',
   firmName: '',
-  issueDate: new Date().toISOString().split('T')[0],
+  issueDate: todayISO(),
   rewindingName: '',
   remark: '',
 };
@@ -62,17 +63,17 @@ export const RewindingIssueView = () => {
           const totalBags = Number(item.bags ?? 0);
           const weightPerBag = totalBags > 0 ? totalWeight / totalBags : 0;
           const origin = getYarnInwardOrigin(item);
-          const originLabel = origin === 'dyeing' ? 'Dyeing' : origin === 'rewinding' ? 'Rewinding' : '';
+          const originLabel = origin === 'dyeing' ? 'Dyeing' : origin === 'rewinding' ? 'Rewinding' : origin === 'weavingRemainder' ? 'Weaving remainder' : '';
 
           return {
             id: item.yarnInwardId,
             key: `yarn-${item.yarnInwardId}`,
             sourceType: 'yarnIn',
             origin,
-            sourceLabel: 'FRESH',
-            type: 'FRESH',
-            setNo: '-',
-            serialLabel: `${originLabel ? `${originLabel} · ` : ''}${item.billNo || `YI-${item.yarnInwardId}`}`,
+            sourceLabel: origin === 'weavingRemainder' ? 'YARN REMAINDER' : 'FRESH',
+            type: origin === 'weavingRemainder' ? 'RETURNED' : 'FRESH',
+            setNo: item.sourceSetNo || '-',
+            serialLabel: `${originLabel ? `${originLabel} · ` : ''}${item.sourceGatepassNo ? `${item.sourceGatepassNo} · ` : ''}${item.billNo || `YI-${item.yarnInwardId}`}`,
             countName: item.count?.countName || item.count?.countNo || '-',
             tickitName: item.tickit?.tickitName || item.tickit?.tickitNo || '-',
             supplierName: item.supplier?.partyName || item.storageParty?.partyName || '-',
@@ -83,7 +84,7 @@ export const RewindingIssueView = () => {
             availableCones: Number(item.yCone ?? 0),
             conePerBag: item.conePerBag == null ? null : Number(item.conePerBag),
             sizingType: '',
-            weightPerBag,
+            weightPerBag: origin === 'weavingRemainder' ? 1 : weightPerBag,
             weightKg: totalWeight,
             remark: item.remark || '',
             checked: false,
@@ -477,7 +478,7 @@ export const RewindingIssueView = () => {
                 setForm({
                   ...emptyForm,
                   getpassNo: nextGatepassNumber(rewindingRecords),
-                  issueDate: new Date().toISOString().split('T')[0],
+                  issueDate: todayISO(),
                 });
                 setShowIssuePicker(false);
                 setShowForm(true);

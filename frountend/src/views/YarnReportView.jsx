@@ -2,14 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, FileText, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 const recordDate = record => {
-  if (!record?.outDate) return '';
-  if (Array.isArray(record.outDate)) {
-    const [year, month, day] = record.outDate;
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  }
-  return String(record.outDate).slice(0, 10);
+  return formatDateDDMMYYYY(record?.outDate, '');
 };
 
 export const YarnReportView = () => {

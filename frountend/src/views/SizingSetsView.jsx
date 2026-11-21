@@ -5,6 +5,7 @@ import {
   useState,
   useCallback
 } from 'react';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 import {
   Plus,
@@ -40,7 +41,7 @@ import { getYarnInwardOrigin, sortIssueStockRows } from '../utils/sizingYarnRetu
 ========================================================= */
 
 const today = () =>
-  new Date().toISOString().split('T')[0];
+  todayISO();
 
 
 /* =========================================================
@@ -48,15 +49,7 @@ const today = () =>
 ========================================================= */
 
 const formatDate = (date) => {
-  if (!date) return '';
-
-  if (Array.isArray(date)) {
-    const [y, m, d] = date;
-
-    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  }
-
-  return String(date).substring(0, 10);
+  return formatDateDDMMYYYY(date, '');
 };
 
 
@@ -1752,7 +1745,7 @@ export const SizingSetsView = () => {
                   currentAvailableBags
                 );
               const origin = getYarnInwardOrigin(item);
-              const originLabel = origin === 'dyeing' ? 'Dyeing' : origin === 'rewinding' ? 'Rewinding' : '';
+              const originLabel = origin === 'dyeing' ? 'Dyeing' : origin === 'rewinding' ? 'Rewinding' : origin === 'weavingRemainder' ? 'Weaving remainder' : '';
 
 
               /*
@@ -1777,13 +1770,13 @@ export const SizingSetsView = () => {
                 origin,
 
                 sourceLabel:
-                  'FRESH',
+                  origin === 'weavingRemainder' ? 'YARN REMAINDER' : 'FRESH',
 
                 type:
-                  'FRESH',
+                  origin === 'weavingRemainder' ? 'RETURNED' : 'FRESH',
 
                 serialLabel:
-                  `${originLabel ? `${originLabel} · ` : ''}${item.billNo || `YIn ${rowId}`}`,
+                  `${originLabel ? `${originLabel} · ` : ''}${item.sourceGatepassNo ? `${item.sourceGatepassNo} · ` : ''}${item.billNo || `YIn ${rowId}`}`,
 
                 id:
                   rowId,
@@ -1819,13 +1812,13 @@ export const SizingSetsView = () => {
                   remainingBags,
 
                 conePerBag:
-                  item.conePerBag == null ? null : Number(item.conePerBag),
+                  origin === 'weavingRemainder' ? 0 : item.conePerBag == null ? null : Number(item.conePerBag),
 
                 availableCones:
                   Number(item.yCone ?? 0),
 
                 weightPerBag:
-                  Number(
+                  origin === 'weavingRemainder' ? 1 : Number(
                     item.weightPerBag ?? (
                       (item.originalWeightKg && item.originalBags)
                         ? (Number(item.originalWeightKg) / Number(item.originalBags))
@@ -1846,6 +1839,9 @@ export const SizingSetsView = () => {
 
                 billNo:
                   item.billNo || '',
+
+                setNo:
+                  item.sourceSetNo || '-',
 
                 remark2:
                   item.remark2 || '',

@@ -3,6 +3,7 @@ import { FileText, Plus, Save, Search, Settings2, Truck, Trash2 } from 'lucide-r
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import './InwardBillsView.css';
+import { formatDateDDMMYYYY, todayISO, toISODate } from '../utils/dateFormat';
 
 const EMPTY_SOURCE_RECORDS = [];
 const BILL_TYPES = [
@@ -24,7 +25,7 @@ const SOURCE_COLUMNS = {
   PROCESSING: ['Inward Date', 'Challan No', 'Processor Party', 'Quality', 'Grey Meters', 'Finished Meters'],
   YARN_DYEING: ['Inward Date', 'Challan No', 'Dyeing Party', 'Yarn Count', 'Tickit', 'Shade/Color', 'Net Weight (Kg)'],
 };
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayISO;
 const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 const money = value => (Number(value) || 0).toLocaleString('en-IN', {
   minimumFractionDigits: 2,
@@ -59,10 +60,7 @@ const parseTransport = value => {
   try { return typeof value === 'string' ? JSON.parse(value || '{}') : (value || {}); } catch { return {}; }
 };
 const dateLabel = value => {
-  if (Array.isArray(value)) {
-    return `${value[0]}-${String(value[1]).padStart(2, '0')}-${String(value[2]).padStart(2, '0')}`;
-  }
-  return String(value || '').slice(0, 10) || '-';
+  return formatDateDDMMYYYY(value);
 };
 const sourceIdentity = (type, record, index) => {
   const ids = {
@@ -304,7 +302,7 @@ export const InwardBillsView = () => {
   const totalAmount = Math.round(grossTotal);
   const dueDate = invoiceDate ? new Date(`${invoiceDate}T00:00:00`) : null;
   if (dueDate) dueDate.setDate(dueDate.getDate() + (Number(creditDays) || 0));
-  const dueDateLabel = dueDate ? dueDate.toISOString().slice(0, 10) : '';
+  const dueDateLabel = dueDate ? formatDateDDMMYYYY(dueDate.toISOString()) : '';
   useEffect(() => {
     if (currentTab !== 'bills') return;
     let active = true;
@@ -542,7 +540,7 @@ export const InwardBillsView = () => {
 
     setEditingBillId(bill.inwardBillId);
     setBillType(bill.billType || 'YARN');
-    setInvoiceDate(dateLabel(bill.invoiceDate) === '-' ? today() : dateLabel(bill.invoiceDate));
+    setInvoiceDate(toISODate(bill.invoiceDate) || today());
     setBillNo(bill.billNo || '');
     setPartyName(bill.partyName || '');
     setPartyGstin(bill.partyGstin || '');

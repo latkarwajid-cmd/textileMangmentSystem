@@ -28,7 +28,7 @@ import java.util.*;
   if(d.weftRequirements==null)d.weftRequirements=old.getWeftRequirements();
   if(d.internalGatepassNo!=null && repo.existsByInternalGatepassNoIgnoreCase(d.internalGatepassNo.trim()) && !old.getInternalGatepassNo().equalsIgnoreCase(d.internalGatepassNo.trim())) throw new IllegalArgumentException("Internal gatepass number already exists");
   for(WeftDispatchLine l:old.getLines()){
-   if("RAW".equals(l.getSourceType()))raw.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getIssuedPackages(),l.getGrossWeightKg());
+   if("RAW".equals(l.getSourceType())||"WEAVING_REMAINDER_STOCK".equals(l.getSourceType()))raw.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getIssuedPackages(),l.getGrossWeightKg());
    else if("SIZING_RETURN".equals(l.getSourceType()))returned.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getGrossWeightKg());
   }
   repo.delete(old); repo.flush(); return create(d);
@@ -64,7 +64,7 @@ import java.util.*;
     WeftDispatch e=new WeftDispatch(); e.setSizingSet(set); e.setSetNo(set.getSetNo()); e.setInternalGatepassNo(d.internalGatepassNo.trim()); e.setPartyGatepassNo(d.partyGatepassNo); e.setDispatchDate(d.dispatchDate==null?LocalDate.now():d.dispatchDate); e.setFirmName(d.firmName); e.setQuality(d.quality); e.setWeaverPartyName(d.weaverPartyName); e.setWeavingUnit(d.weavingUnit); e.setBeamSerialNo(beamSerialNo); e.setBeamAllocatedMeters(d.beamAllocatedMeters); e.setPick(d.pick); e.setReedSpace(d.reedSpace); e.setCrimp(d.crimp); e.setWeftRequirements(d.weftRequirements); e.setPreviousSetNo(d.previousSetNo); e.setRemarks(d.remarks);
   BigDecimal total=BigDecimal.ZERO; List<WeftDispatchLine> lines=new ArrayList<>();
   for(WeftDispatchDto.Line l:d.lines){ String type=String.valueOf(l.sourceType).toUpperCase(Locale.ROOT); if(l.sourceId==null||(!"WEAVING_REMAINDER".equals(type)&&(l.issuedBags==null||l.issuedBags.signum()<=0))||l.grossWeight==null||l.grossWeight.signum()<=0) throw new IllegalArgumentException("Each yarn line requires a stock source, positive weight, and positive bags unless it is weaving remainder stock");
-   if("RAW".equals(type)) raw.issueYarn(l.sourceId,l.issuedBags,l.issuedPackages==null?BigDecimal.ZERO:l.issuedPackages,l.grossWeight);
+   if("RAW".equals(type)||"WEAVING_REMAINDER_STOCK".equals(type)) raw.issueYarn(l.sourceId,l.issuedBags,l.issuedPackages==null?BigDecimal.ZERO:l.issuedPackages,l.grossWeight);
    else if("SIZING_RETURN".equals(type)) returned.issueYarn(l.sourceId,l.issuedBags,l.grossWeight);
    else if("WEAVING_REMAINDER".equals(type)) validateAndIssueWeavingRemainder(l,d);
    else if("TRANSFER".equals(type)) {
@@ -131,5 +131,5 @@ import java.util.*;
    throw new IllegalArgumentException("Only "+available+" kg of "+count+" remains from gatepass "+source.getInternalGatepassNo());
  }
  private String normalizeCount(String value){return value==null?"":value.trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT);}
- @Transactional public void delete(Long id){WeftDispatch e=repo.findById(id).orElseThrow(()->new IllegalArgumentException("Dispatch not found"));for(WeftDispatchLine l:e.getLines()){if("RAW".equals(l.getSourceType()))raw.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getIssuedPackages(),l.getGrossWeightKg());else if("SIZING_RETURN".equals(l.getSourceType()))returned.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getGrossWeightKg());} repo.delete(e);}
+ @Transactional public void delete(Long id){WeftDispatch e=repo.findById(id).orElseThrow(()->new IllegalArgumentException("Dispatch not found"));for(WeftDispatchLine l:e.getLines()){if("RAW".equals(l.getSourceType())||"WEAVING_REMAINDER_STOCK".equals(l.getSourceType()))raw.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getIssuedPackages(),l.getGrossWeightKg());else if("SIZING_RETURN".equals(l.getSourceType()))returned.restoreIssuedYarn(l.getSourceId(),l.getIssuedBags(),l.getGrossWeightKg());} repo.delete(e);}
 }

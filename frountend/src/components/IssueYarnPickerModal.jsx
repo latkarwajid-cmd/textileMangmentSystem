@@ -25,10 +25,10 @@ export const IssueYarnPickerModal = ({
   const columnCount = 11 + (showSetNo ? 1 : 0) + (showConeDetails ? 2 : 0) + (showSizingType ? 1 : 0);
   const filterCards = [
     { value: 'all', label: 'All Stock', matches: () => true },
-    { value: 'yarnIn', label: 'Fresh Yarn Inward', shortLabel: 'YIn', matches: row => row.sourceType === 'yarnIn' && row.origin !== 'rewinding' },
+    { value: 'yarnIn', label: 'Fresh Yarn Inward', shortLabel: 'YIn', matches: row => row.sourceType === 'yarnIn' && row.origin !== 'rewinding' && row.origin !== 'weavingRemainder' },
     { value: 'rewinding', label: 'Rewinded Yarn', matches: row => row.sourceType === 'yarnIn' && row.origin === 'rewinding' },
     { value: 'sizingIn', label: 'Sizing Return', shortLabel: 'SIn', matches: row => row.sourceType === 'sizingIn' && String(row.sizingType || '').toLowerCase() !== 'kharad' },
-    { value: 'remaining', label: 'Kharad / Remaining', matches: row => row.sourceType === 'weavingRemainder' || String(row.sizingType || '').toLowerCase() === 'kharad' },
+    { value: 'remaining', label: 'Kharad / Remaining', matches: row => row.sourceType === 'weavingRemainder' || row.origin === 'weavingRemainder' || String(row.sizingType || '').toLowerCase() === 'kharad' },
   ];
   const normalizedSearch = search.trim().toLowerCase();
   const activeCard = filterCards.find(card => card.value === sourceFilter) || filterCards[0];
@@ -170,7 +170,7 @@ export const IssueYarnPickerModal = ({
                     <CalculatorInput
                       min="0"
                       max={row.remainingBags}
-                      step={row.sourceType === 'weavingRemainder' ? '0.001' : '1'}
+                      step={row.sourceType === 'weavingRemainder' || row.origin === 'weavingRemainder' ? '0.001' : '1'}
                       className="form-control"
                       value={row.issueBags}
                       disabled={!row.checked}

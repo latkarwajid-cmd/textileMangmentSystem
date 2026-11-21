@@ -5,6 +5,7 @@ import { Plus, Search, Edit2, Trash2, RotateCcw, Scale, Calculator } from 'lucid
 import { Modal } from '../components/Modal';
 import { OrderNumberField } from '../components/OrderNumberField';
 import { CalculatorInput } from '../components/CalculatorInput';
+import { formatDateDDMMYYYY, toISODate, todayISO } from '../utils/dateFormat';
 
 const createEmptyReturnRow = (srNo = 1, countAndTicket = '', countId = '', tickitId = '', itemType = 'Full Bag') => ({
   id: `ret-${Date.now()}-${Math.random()}`,
@@ -114,7 +115,7 @@ export const SizingYarnInwardView = () => {
     orderNo: '',
     orderId: '',
     sizingId: '',
-    inwardDate: new Date().toISOString().split('T')[0],
+    inwardDate: todayISO(),
     countId: '',
     tickitId: '',
     partyId: '',
@@ -170,7 +171,7 @@ export const SizingYarnInwardView = () => {
       orderNo: '',
       orderId: '',
       sizingId: sizingUnits.length > 0 ? sizingUnits[0].sizingId : '',
-      inwardDate: new Date().toISOString().split('T')[0],
+      inwardDate: todayISO(),
       countId: yarnCounts.length > 0 ? yarnCounts[0].countId : '',
       tickitId: tickits.length > 0 ? tickits[0].tickitId : '',
       partyId: parties.length > 0 ? parties[0].partyId : '',
@@ -210,7 +211,7 @@ export const SizingYarnInwardView = () => {
       orderNo: item.order?.orderNo || '',
       orderId: item.order?.orderId || '',
       sizingId: item.sizingUnit?.sizingId || '',
-      inwardDate: item.inwardDate || '',
+      inwardDate: toISODate(item.inwardDate) || todayISO(),
       countId: item.count?.countId || '',
       tickitId: item.tickit?.tickitId || '',
       partyId: item.party?.partyId || '',
@@ -705,7 +706,7 @@ export const SizingYarnInwardView = () => {
                     <td style={{ fontWeight: 600, color: 'var(--accent-cyan)' }}>
                       {item.order?.orderNo || '-'}
                     </td>
-                    <td>{item.inwardDate || '-'}</td>
+                    <td>{formatDateDDMMYYYY(item.inwardDate)}</td>
                     <td style={{ fontWeight: 600, color: 'var(--accent-amber)' }}>
                       {item.sizingUnit?.sizingName || '-'}
                     </td>

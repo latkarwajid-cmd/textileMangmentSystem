@@ -3,8 +3,9 @@ import { ClipboardList, Edit2, Eye, Plus, Save, Sparkles, Trash2, Upload, X } fr
 import { Modal } from '../components/Modal';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { todayISO } from '../utils/dateFormat';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayISO;
 
 const getReceiptLines = receipts => receipts.flatMap(receipt =>
   (receipt.lines || []).map(line => ({

@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileText, Filter, PackageCheck, Search, Send, Timer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 const formatDate = value => {
-  if (!value) return '-';
-  if (Array.isArray(value)) return `${value[0]}-${String(value[1]).padStart(2, '0')}-${String(value[2]).padStart(2, '0')}`;
-  return String(value).slice(0, 10);
+  return formatDateDDMMYYYY(value);
 };
 const numberText = value => (Number(value) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
 const setOf = row => row.sizingSet || {};

@@ -3,7 +3,8 @@ import { Package, Plus, Printer, Save, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 
-const today = () => new Date().toISOString().split('T')[0];
+import { todayISO } from '../utils/dateFormat';
+const today = todayISO;
 const emptyLine = (countAndTicket = '') => ({
   packageType: 'CONES', countAndTicket, packagesCount: '', grossWeightKg: '',
   destinationWarehouse: 'Main Raw Yarn Warehouse', remark: '',

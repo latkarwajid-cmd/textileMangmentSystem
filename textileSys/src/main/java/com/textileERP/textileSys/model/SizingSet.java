@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.*;
@@ -28,7 +27,6 @@ public class SizingSet {
     private String setNo;
 
     @Column(name = "set_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate setDate;
 
     @Column(name = "part_no", length = 50)
@@ -71,7 +69,6 @@ public class SizingSet {
      */
 
     @Column(name = "out_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate outDate;
 
     @Column(name = "bags", precision = 12, scale = 3)

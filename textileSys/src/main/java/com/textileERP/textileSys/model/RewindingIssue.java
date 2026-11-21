@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -35,7 +34,6 @@ public class RewindingIssue {
     private String firmName;
 
     @Column(name = "issue_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate issueDate;
 
     @Column(name = "rewinding_name", length = 200)

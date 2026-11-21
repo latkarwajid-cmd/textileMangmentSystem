@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.Data;
@@ -28,7 +27,6 @@ public class FabricDispatch {
     private FabricOrder order;
 
     @Column(name = "dispatch_date", nullable = false)
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate dispatchDate;
 
     @Column(name = "challan_no", length = 100)

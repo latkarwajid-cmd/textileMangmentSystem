@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -32,7 +31,6 @@ public class SizingYarnInward {
     private SizingUnit sizingUnit;
 
     @Column(name = "inward_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate inwardDate;
 
     @ManyToOne(fetch = FetchType.EAGER)

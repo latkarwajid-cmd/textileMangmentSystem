@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -28,7 +27,6 @@ public class BeamInward {
     private String challanNo;
 
     @Column(name = "challan_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate challanDate;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -50,7 +48,6 @@ public class BeamInward {
     private SizingUnit sizingUnit;
 
     @Column(name = "inward_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate inwardDate;
 
     @Column(name = "shed", length = 100)

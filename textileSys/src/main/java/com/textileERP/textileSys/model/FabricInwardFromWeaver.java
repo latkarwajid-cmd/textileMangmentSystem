@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -31,7 +30,6 @@ public class FabricInwardFromWeaver {
     private SizingSet sizingSet;
 
     @Column(name = "inward_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate inwardDate;
 
     @Column(name = "set_no", nullable = false, length = 100)

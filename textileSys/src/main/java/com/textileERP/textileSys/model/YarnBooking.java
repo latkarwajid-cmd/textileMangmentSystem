@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -25,7 +24,6 @@ public class YarnBooking {
     private String bookingNo;
 
     @Column(name = "booking_date", nullable = false)
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate bookingDate;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -65,7 +63,6 @@ public class YarnBooking {
     private BigDecimal estimatedAmount;
 
     @Column(name = "expected_delivery_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate expectedDeliveryDate;
 
     @Column(name = "status", nullable = false, length = 20)

@@ -12,16 +12,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
-const toDateString = date => date.toISOString().slice(0, 10);
+import { todayISO } from '../utils/dateFormat';
+const toDateString = () => todayISO();
 const monthStart = date => new Date(date.getFullYear(), date.getMonth(), 1);
 const formatDate = value => {
-  if (!value) return '-';
-  if (Array.isArray(value)) {
-    const [year, month, day] = value;
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  }
-  return String(value).slice(0, 10);
+  return formatDateDDMMYYYY(value);
 };
 const numberValue = value => Number(value) || 0;
 const formatNumber = value => numberValue(value).toLocaleString('en-IN', { maximumFractionDigits: 3 });

@@ -3,11 +3,9 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { CalendarDays, ClipboardList, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
-const today = () => {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-};
+const today = todayISO;
 
 const emptyForm = () => ({
   bookingNo: '',
@@ -25,7 +23,7 @@ const emptyForm = () => ({
   remarks: '',
 });
 
-const formatDate = value => value ? String(value).slice(0, 10) : '-';
+const formatDate = value => formatDateDDMMYYYY(value);
 const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export const YarnBookingView = () => {

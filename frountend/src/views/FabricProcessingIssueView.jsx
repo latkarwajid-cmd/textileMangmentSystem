@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
 import { SelectionButton } from '../components/SelectionButton';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 const hasRemainingFabric = record =>
   (record.tagaRows || []).some(row => !row.issuedForProcessing);
@@ -26,7 +27,7 @@ export const FabricProcessingIssueView = () => {
   const [editRetainedLineIds, setEditRetainedLineIds] = useState([]);
   const [updatingIssue, setUpdatingIssue] = useState(false);
   const [issueToDelete, setIssueToDelete] = useState(null);
-  const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState(todayISO());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -52,19 +53,37 @@ export const FabricProcessingIssueView = () => {
 
   useEffect(() => { loadData(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selectedInward = records.find(record =>
-    String(record.fabricInwardId) === String(sourceInwardId)
-      && !record.archived
-      && hasRemainingFabric(record)
-  );
   const selectableInwards = records
     .filter(record => !record.archived && hasRemainingFabric(record))
     .sort((first, second) =>
       Number(second.fabricInwardId || 0) - Number(first.fabricInwardId || 0)
     );
-  const availableTagaRows = (selectedInward?.tagaRows || []).filter(row =>
-    !row.issuedForProcessing
-  );
+  const inwardGroups = [...selectableInwards.reduce((groups, record) => {
+    const sizingSetId = record.sizingSet?.sizingSetId;
+    const quality = String(record.quality || record.sizingSet?.quality || '').trim();
+    const key = `${sizingSetId}|${quality.toLocaleLowerCase()}`;
+    const group = groups.get(key) || { key, records: [], quality };
+    group.records.push(record);
+    groups.set(key, group);
+    return groups;
+  }, new Map()).values()].map(group => ({
+    ...group,
+    representative: group.records[0],
+    availableTagaRows: group.records.flatMap(record => (record.tagaRows || [])
+      .filter(row => !row.issuedForProcessing)
+      .map(row => ({
+        ...row,
+        sourceInwardId: record.fabricInwardId,
+        sourceChallanNo: record.challanNo,
+      }))),
+    challanNos: [...new Set(group.records.map(record => record.challanNo).filter(Boolean))],
+    weaverNames: [...new Set(group.records.map(record => record.weaverName).filter(Boolean))],
+    meter: group.records.reduce((total, record) => total + Number(record.meter || 0), 0),
+    weight: group.records.reduce((total, record) => total + Number(record.weight || 0), 0),
+  }));
+  const selectedInwardGroup = inwardGroups.find(group => group.key === sourceInwardId);
+  const selectedInward = selectedInwardGroup?.representative;
+  const availableTagaRows = selectedInwardGroup?.availableTagaRows || [];
   const availableTagaIds = availableTagaRows.map(row => String(row.fabricInwardTagaRowId));
   const allTagasSelected = availableTagaIds.length > 0
     && availableTagaIds.every(id => selectedTagaIds.includes(id));
@@ -103,7 +122,7 @@ export const FabricProcessingIssueView = () => {
   };
 
   const openProcessingForm = () => {
-    setIssueDate(new Date().toISOString().slice(0, 10));
+    setIssueDate(todayISO());
     setProcessingChallanNo('');
     setSourceInwardId('');
     setSelectedTagaIds([]);
@@ -111,9 +130,9 @@ export const FabricProcessingIssueView = () => {
     setProcessingFormOpen(true);
   };
 
-  const selectInward = record => {
-    if (!hasRemainingFabric(record)) return;
-    setSourceInwardId(String(record.fabricInwardId));
+  const selectInward = group => {
+    if (!group.availableTagaRows.length) return;
+    setSourceInwardId(group.key);
     setSelectedTagaIds([]);
     setProcessName('');
   };
@@ -144,10 +163,16 @@ export const FabricProcessingIssueView = () => {
         processName,
         processingChallanNo: processingChallanNo.trim(),
         issueDate,
-        lines: [{
-          sourceInwardId: Number(selectedInward.fabricInwardId),
-          tagaRowIds: selectedTagaRows.map(row => Number(row.fabricInwardTagaRowId)),
-        }],
+        lines: [...selectedTagaRows.reduce((groups, row) => {
+          const sourceInwardId = String(row.sourceInwardId);
+          const tagaRowIds = groups.get(sourceInwardId) || [];
+          tagaRowIds.push(Number(row.fabricInwardTagaRowId));
+          groups.set(sourceInwardId, tagaRowIds);
+          return groups;
+        }, new Map()).entries()].map(([sourceInwardId, tagaRowIds]) => ({
+          sourceInwardId: Number(sourceInwardId),
+          tagaRowIds,
+        })),
       });
       addToast('Selected Taga issued for processing; Fabric Inward stock updated', 'success');
       const [inward, history] = await Promise.all([
@@ -188,7 +213,7 @@ export const FabricProcessingIssueView = () => {
     setEditingIssue(issue);
     setEditRetainedLineIds((issue.lines || []).map(line => String(line.fabricProcessingIssueLineId)));
     setEditIssueForm({
-      issueDate: issue.issueDate || new Date().toISOString().slice(0, 10),
+      issueDate: issue.issueDate || todayISO(),
       processName: issue.processName || '',
       processingChallanNo: issue.processingChallanNo || '',
     });
@@ -264,37 +289,36 @@ export const FabricProcessingIssueView = () => {
               <div className="section-card-header">
                 <div>
                   <h4 style={{ margin: 0 }}>Select Fabric Inward</h4>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>Choose an inward record to view and select its available Taga.</span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>Fabric is grouped by Set No. and Quality; meters are combined across its inward challans.</span>
                 </div>
               </div>
               <div className="table-responsive">
                 <table className="data-table">
                   <thead>
-                    <tr><th>Select</th><th>Date</th><th>Order No.</th><th>Set No.</th><th>Inward Challan</th><th>Weaver</th><th>Quality</th><th>Available Taga</th><th>Available Meter</th></tr>
+                    <tr><th>Select</th><th>Order No.</th><th>Set No.</th><th>Inward Challan(s)</th><th>Weaver(s)</th><th>Quality</th><th>Available Taga</th><th>Available Meter</th></tr>
                   </thead>
                   <tbody>
-                    {selectableInwards.length ? selectableInwards.map(record => {
-                      const remainingTagaRows = (record.tagaRows || []).filter(row => !row.issuedForProcessing);
-                      const isSelected = String(record.fabricInwardId) === String(sourceInwardId);
+                    {inwardGroups.length ? inwardGroups.map(group => {
+                      const record = group.representative;
+                      const isSelected = group.key === sourceInwardId;
                       return (
-                        <tr key={record.fabricInwardId} style={isSelected ? { background: 'var(--primary-blue-light)' } : undefined}>
+                        <tr key={group.key} style={isSelected ? { background: 'var(--primary-blue-light)' } : undefined}>
                           <td>
-                            <button type="button" className={isSelected ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => selectInward(record)}>
+                            <button type="button" className={isSelected ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => selectInward(group)}>
                               {isSelected ? 'Selected' : 'Select'}
                             </button>
                           </td>
-                          <td>{record.inwardDate || '-'}</td>
                           <td>{record.orderNo || record.sizingSet?.order?.orderNo || '-'}</td>
                           <td>{record.setNo || record.sizingSet?.setNo || '-'}</td>
-                          <td>{record.challanNo || '-'}</td>
-                          <td>{record.weaverName || '-'}</td>
-                          <td>{record.quality || record.sizingSet?.quality || '-'}</td>
-                          <td>{remainingTagaRows.length}</td>
-                          <td>{remainingTagaRows.reduce((total, row) => total + Number(row.meter || 0), 0).toFixed(3)}</td>
+                          <td>{group.challanNos.join(', ') || '-'}</td>
+                          <td>{group.weaverNames.join(', ') || '-'}</td>
+                          <td>{group.quality || '-'}</td>
+                          <td>{group.availableTagaRows.length}</td>
+                          <td>{group.meter.toFixed(3)}</td>
                         </tr>
                       );
                     }) : (
-                      <tr><td colSpan="9" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                      <tr><td colSpan="8" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
                         {loading ? 'Loading Fabric Inward records...' : 'No Fabric Inward records with available Taga.'}
                       </td></tr>
                     )}
@@ -306,14 +330,14 @@ export const FabricProcessingIssueView = () => {
             {selectedInward && (
               <>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, marginTop: 16, padding: 14, borderRadius: 8, background: 'var(--surface-muted, #f5f8fc)' }}>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>INWARD DATE</small><strong>{selectedInward.inwardDate || '-'}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>INWARD DATE(S)</small><strong>{[...new Set(selectedInwardGroup.records.map(record => formatDateDDMMYYYY(record.inwardDate)).filter(Boolean))].join(', ') || '-'}</strong></div>
                 <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>SELECTED ORDER</small><strong>{selectedInward.orderNo || '-'}</strong></div>
                 <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>SELECTED SET</small><strong>{selectedInward.setNo || selectedInward.sizingSet?.setNo || '-'}</strong></div>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>SOURCE CHALLAN</small><strong>{selectedInward.challanNo || '-'}</strong></div>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>WEAVER</small><strong>{selectedInward.weaverName || '-'}</strong></div>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>QUALITY</small><strong>{selectedInward.quality || selectedInward.sizingSet?.quality || '-'}</strong></div>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE METER</small><strong>{Number(selectedInward.meter || 0).toFixed(3)}</strong></div>
-                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE WEIGHT (KG)</small><strong>{Number(selectedInward.weight || 0).toFixed(3)}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>SOURCE CHALLANS</small><strong>{selectedInwardGroup.challanNos.join(', ') || '-'}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>WEAVER(S)</small><strong>{selectedInwardGroup.weaverNames.join(', ') || '-'}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>QUALITY</small><strong>{selectedInwardGroup.quality || '-'}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE METER (SET + QUALITY)</small><strong>{selectedInwardGroup.meter.toFixed(3)}</strong></div>
+                <div><small style={{ display: 'block', color: 'var(--text-muted)' }}>AVAILABLE WEIGHT (KG)</small><strong>{selectedInwardGroup.weight.toFixed(3)}</strong></div>
                 <div className="form-group" style={{ margin: 0, minWidth: 220 }}>
                   <label htmlFor="processing-process-name">Process Name *</label>
                   <select id="processing-process-name" className="form-control" value={processName} onChange={event => setProcessName(event.target.value)} required>
@@ -327,7 +351,7 @@ export const FabricProcessingIssueView = () => {
                 <div className="section-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                   <div>
                     <h4 style={{ margin: 0 }}>Select Taga for Processing</h4>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>Only unprocessed Taga from this inward challan can be selected.</span>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>Choose Taga across the selected Set and Quality. Sent meters are preserved per Taga for receipt tracking.</span>
                   </div>
                   <button type="button" className="btn btn-secondary" onClick={toggleAllTagas} disabled={!availableTagaIds.length}>
                     {allTagasSelected ? <CheckSquare size={16} /> : <Square size={16} />}
@@ -339,6 +363,7 @@ export const FabricProcessingIssueView = () => {
                     <thead>
                       <tr>
                         <th>Selection</th>
+                        <th>Inward Challan</th>
                         <th>Sr. No.</th>
                         <th>Taga No.</th>
                         <th>Meter</th>
@@ -359,6 +384,7 @@ export const FabricProcessingIssueView = () => {
                                 ariaLabel={`${selectedTagaIds.includes(id) ? 'Deselect' : 'Select'} Taga ${row.tagaNo || row.srNo}`}
                               />
                             </td>
+                            <td>{row.sourceChallanNo || '-'}</td>
                             <td>{row.srNo ?? '-'}</td>
                             <td>{row.tagaNo || '-'}</td>
                             <td>{Number(row.meter || 0).toFixed(3)}</td>
@@ -368,10 +394,10 @@ export const FabricProcessingIssueView = () => {
                           </tr>
                         );
                       }) : (
-                        <tr><td colSpan="7" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
-                          {(selectedInward.tagaRows || []).length
-                            ? 'All Taga from this inward record have already been issued for processing.'
-                            : 'This inward record has no individual Taga details, so Taga-level processing selection is unavailable.'}
+                        <tr><td colSpan="8" style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                          {selectedInwardGroup.records.some(record => (record.tagaRows || []).length)
+                            ? 'All Taga for this Set and Quality have already been issued for processing.'
+                            : 'These inward records have no individual Taga details, so Taga-level processing selection is unavailable.'}
                         </td></tr>
                       )}
                     </tbody>

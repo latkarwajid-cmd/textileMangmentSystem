@@ -18,15 +18,11 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { OrderNumberField } from '../components/OrderNumberField';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 // Normalize date from backend: handles both "2024-09-18" string and [2024,9,18] array
 const formatDate = (date) => {
- if (!date || date === '-') return '';
-  if (Array.isArray(date)) {
-    const [y, m, d] = date;
-    return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-  }
-  return String(date).substring(0, 10);
+  return formatDateDDMMYYYY(date, date === '-' ? '' : '-');
 };
 
 export const YarnInwardView = () => {
@@ -41,7 +37,7 @@ export const YarnInwardView = () => {
   const [editingItem, setEditingItem] = useState(null);
   const [formData, setFormData] = useState({
     orderId: '',
-    inwardDate: new Date().toISOString().split('T')[0],
+    inwardDate: todayISO(),
     yarnBookingId: '',
     clearFabricOrder: false,
     clearYarnBooking: false,
@@ -194,7 +190,7 @@ export const YarnInwardView = () => {
       yarnBookingId: '',
       clearFabricOrder: false,
       clearYarnBooking: false,
-      inwardDate: new Date().toISOString().split('T')[0],
+      inwardDate: todayISO(),
       countId: '',
       tickitId: '',
       supplierId: '',

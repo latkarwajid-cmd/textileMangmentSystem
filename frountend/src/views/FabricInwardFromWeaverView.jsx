@@ -4,13 +4,14 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Modal } from '../components/Modal';
 import { SelectionButton } from '../components/SelectionButton';
+import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 const emptyForm = () => ({
   sizingSetId: '',
   weaverName: '',
   quality: '',
   selectedAllocationIds: [],
-  inwardDate: new Date().toISOString().slice(0, 10),
+  inwardDate: todayISO(),
   challanNo: '',
   taga: '',
   meter: '',
@@ -172,6 +173,26 @@ export const FabricInwardFromWeaverView = () => {
     normalizeQuality(row.quality) === normalizeQuality(selectedQualityForWeaver)
   ), [selectionRowsForWeaver, selectedQualityForWeaver]);
   const selectedSetRowsForWeaver = selectedQualityRowsForWeaver;
+  const groupedAllocationsForWeaver = useMemo(() => {
+    const groups = new Map();
+    selectedSetRowsForWeaver.forEach(row => {
+      const key = `${row.sizingSetId}:${normalizeQuality(row.quality)}`;
+      const current = groups.get(key) || {
+        key,
+        sizingSetId: row.sizingSetId,
+        setNo: row.setNo,
+        orderNo: row.orderNo,
+        weaverName: row.weaverName,
+        quality: row.quality,
+        beamIds: [],
+        meter: 0,
+      };
+      current.beamIds.push(String(row.beamId));
+      current.meter += Number(row.meter || 0);
+      groups.set(key, current);
+    });
+    return [...groups.values()];
+  }, [selectedSetRowsForWeaver]);
   const selectedAllocationIds = Array.isArray(form.selectedAllocationIds) ? form.selectedAllocationIds : [];
   const selectedAllocationRows = useMemo(() => selectedSetRowsForWeaver.filter(row =>
     selectedAllocationIds.includes(String(row.beamId))
@@ -198,7 +219,9 @@ export const FabricInwardFromWeaverView = () => {
         const recordWeaver = getRecordWeaverName(record, beamRecords);
         const recordQuality = record.quality || record.sizingSet?.quality || selectedQualityForWeaver;
         return normalizeWeaverName(recordWeaver) === selectedWeaver.key
-          && normalizeQuality(recordQuality) === normalizeQuality(selectedQualityForWeaver);
+          && normalizeQuality(recordQuality) === normalizeQuality(selectedQualityForWeaver)
+          && (!selectedSetForSelectedAllocation
+            || String(record.sizingSet?.sizingSetId || '') === selectedSetForSelectedAllocation);
       })
       .reduce((total, record) => total + Number(record.meter || 0), 0)
     : 0;
@@ -224,7 +247,7 @@ export const FabricInwardFromWeaverView = () => {
       weaverName: getRecordWeaverName(record, beamRecords),
       quality: String(record.quality || record.sizingSet?.quality || ''),
       selectedAllocationIds: [],
-      inwardDate: record.inwardDate || new Date().toISOString().slice(0, 10),
+      inwardDate: record.inwardDate || todayISO(),
       challanNo: record.challanNo || '',
       taga: record.taga || '',
       meter: record.meter ?? '',
@@ -237,16 +260,13 @@ export const FabricInwardFromWeaverView = () => {
     setFormOpen(true);
   };
 
-  const toggleAllocationSelection = beamId => setForm(previous => {
-    const selectedId = String(beamId);
-    const isSelected = previous.selectedAllocationIds?.[0] === selectedId;
-    const selectedRow = isSelected
-      ? null
-      : selectedSetRowsForWeaver.find(row => String(row.beamId) === selectedId);
+  const toggleAllocationSelection = allocation => setForm(previous => {
+    const groupIds = allocation.beamIds.map(String);
+    const isSelected = groupIds.every(id => previous.selectedAllocationIds?.includes(id));
     return {
       ...previous,
-      selectedAllocationIds: selectedRow ? [selectedId] : [],
-      sizingSetId: selectedRow ? String(selectedRow.sizingSetId || '') : '',
+      selectedAllocationIds: isSelected ? [] : groupIds,
+      sizingSetId: isSelected ? '' : String(allocation.sizingSetId || ''),
     };
   });
 
@@ -269,7 +289,7 @@ export const FabricInwardFromWeaverView = () => {
     try {
       const payload = {
         sizingSetId: resolvedSizingSetId,
-        beamInwardId: Number(selectedAllocationRows[0].beamId),
+        beamInwardId: selectedAllocationRows.length === 1 ? Number(selectedAllocationRows[0].beamId) : null,
         weaverName: selectedWeaver.name,
         inwardDate: form.inwardDate,
         challanNo: form.challanNo.trim(),
@@ -441,7 +461,7 @@ export const FabricInwardFromWeaverView = () => {
                 <tr key={record.fabricInwardId}>
                   <td>{index + 1}</td>
                   <td>{record.setNo || record.sizingSet?.setNo || '-'}</td>
-                  <td>{record.inwardDate || '-'}</td>
+                  <td>{formatDateDDMMYYYY(record.inwardDate)}</td>
                   <td>{record.challanNo || '-'}</td>
                   <td>{record.orderNo || '-'}</td>
                   <td>{record.sizingSet?.order?.party?.partyName || record.sizingSet?.party?.partyName || '-'}</td>
@@ -521,13 +541,15 @@ export const FabricInwardFromWeaverView = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedSetRowsForWeaver.map(row => (
-                        <tr key={row.beamId}>
+                      {groupedAllocationsForWeaver.map(row => {
+                        const selected = row.beamIds.every(id => selectedAllocationIds.includes(id));
+                        return (
+                        <tr key={row.key}>
                           <td>
                             <SelectionButton
-                              selected={selectedAllocationIds.includes(String(row.beamId))}
-                              onClick={() => toggleAllocationSelection(row.beamId)}
-                              ariaLabel={`${selectedAllocationIds.includes(String(row.beamId)) ? 'Deselect' : 'Select'} beam allocation ${row.beamId}`}
+                              selected={selected}
+                              onClick={() => toggleAllocationSelection(row)}
+                              ariaLabel={`${selected ? 'Deselect' : 'Select'} beam meters for set ${row.setNo} and quality ${row.quality}`}
                             />
                           </td>
                           <td>{row.orderNo || '-'}</td>
@@ -536,7 +558,7 @@ export const FabricInwardFromWeaverView = () => {
                           <td>{row.quality || '-'}</td>
                           <td>{Number(row.meter || 0).toFixed(3)}</td>
                         </tr>
-                      ))}
+                      );})}
                     </tbody>
                   </table>
                 </div>

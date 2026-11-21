@@ -1,6 +1,5 @@
 package com.textileERP.textileSys.model;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -31,11 +30,9 @@ public class InwardBill {
     private String billType;
 
     @Column(name = "inward_date", nullable = false)
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate inwardDate;
 
     @Column(name = "invoice_date", nullable = false)
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate invoiceDate;
 
     @Column(name = "bill_no", nullable = false, length = 100)
@@ -75,7 +72,6 @@ public class InwardBill {
     private Integer creditDays;
 
     @Column(name = "due_date")
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate dueDate;
 
     @Column(name = "transport_details_json", columnDefinition = "TEXT")

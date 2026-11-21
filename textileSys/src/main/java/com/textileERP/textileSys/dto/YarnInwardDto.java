@@ -30,6 +30,8 @@ public class YarnInwardDto {
     private Long storageSizingId;
     private Long storagePartyId;
     private String billNo;
+    private String sourceSetNo;
+    private String sourceGatepassNo;
     private BigDecimal rate;
     private BigDecimal gstPercent;
     private BigDecimal calculatedAmount;
