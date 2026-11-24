@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Plus, Search, Edit2, Trash2, Layers } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 
 export const YarnCountsView = () => {
   const { addToast, refreshMasters } = useApp();
@@ -100,33 +101,35 @@ export const YarnCountsView = () => {
 
   return (
     <div className="content-area">
+      <PageHeader
+        title="Yarn Counts Master"
+        description="Define and manage yarn counts, count numbers, and yarn specifications."
+        badge={`${filteredCounts.length} Records`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>Add Yarn Count</span>
+          </button>
+        }
+      />
+
       <div className="section-card">
         <div className="section-card-header">
           <div className="section-card-title">
-            <Layers size={20} color="var(--accent-emerald)" />
-            <h3>Yarn Counts Master</h3>
-            <span className="badge badge-info">{filteredCounts.length} Records</span>
+            <h3 style={{ fontSize: '0.92rem' }}>All Yarn Counts</h3>
           </div>
 
           <div className="section-card-actions">
             <div className="search-box">
-              <Search size={16} />
+              <Search size={15} />
               <input
                 type="text"
-                placeholder="Search by count name, type, description..."
+                placeholder="Search count by name, type, description..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-
           </div>
-        </div>
-
-        <div style={{ margin: '16px 0', display: 'flex', justifyContent: 'flex-start' }}>
-          <button className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={18} />
-            <span>Add Yarn Count</span>
-          </button>
         </div>
 
         <div className="table-responsive">

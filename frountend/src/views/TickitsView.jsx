@@ -9,6 +9,7 @@ import {
   Ticket
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 
 const TickitsView = () => {
   const { addToast, refreshMasters } = useApp();
@@ -213,78 +214,35 @@ const TickitsView = () => {
 
   return (
     <div className="content-area">
+      <PageHeader
+        title="Tickits Master"
+        description="Manage yarn tickits and brand identifiers."
+        badge={`${filteredTickits.length} Records`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>Add Tickit</span>
+          </button>
+        }
+      />
 
       <div className="section-card">
-
-        {/* =================================================
-            HEADER
-        ================================================= */}
-
         <div className="section-card-header">
-
           <div className="section-card-title">
-
-            <Ticket
-              size={20}
-              color="var(--accent-cyan)"
-            />
-
-            <h3>
-              Tickits Master
-            </h3>
-
-            <span className="badge badge-info">
-              {filteredTickits.length} Records
-            </span>
-
+            <h3 style={{ fontSize: '0.92rem' }}>All Tickits</h3>
           </div>
 
           <div className="section-card-actions">
-
             <div className="search-box">
-
-              <Search size={16} />
-
+              <Search size={15} />
               <input
                 type="text"
-                placeholder="Search tickit by name"
+                placeholder="Search tickit by name..."
                 value={search}
-                onChange={(e) =>
-                  setSearch(e.target.value)
-                }
+                onChange={(e) => setSearch(e.target.value)}
               />
-
             </div>
-
           </div>
-
-        </div>
-
-        {/* =================================================
-            ADD BUTTON
-        ================================================= */}
-
-        <div
-          style={{
-            margin: '16px 0',
-            display: 'flex',
-            justifyContent: 'flex-start'
-          }}
-        >
-
-          <button
-            className="btn btn-primary"
-            onClick={openCreateModal}
-          >
-
-            <Plus size={18} />
-
-            <span>
-              Add Tickit
-            </span>
-
-          </button>
-
         </div>
 
         {/* =================================================

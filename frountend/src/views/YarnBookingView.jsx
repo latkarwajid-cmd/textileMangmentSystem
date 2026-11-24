@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { CalendarDays, ClipboardList, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 const today = todayISO;
@@ -151,16 +152,26 @@ export const YarnBookingView = () => {
 
   return (
     <div className="content-area">
+      <PageHeader
+        title="Yarn Booking"
+        description="Manage forward supplier yarn bookings, delivery schedules, and estimated allocations."
+        badge={`${filteredBookings.length} Bookings`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreate}>
+            <Plus size={16} />
+            <span>New Yarn Booking</span>
+          </button>
+        }
+      />
+
       <div className="section-card">
         <div className="section-card-header">
           <div className="section-card-title">
-            <ClipboardList size={20} color="var(--primary-blue)" />
-            <h3>Yarn Booking Register</h3>
-            <span className="badge badge-info">{filteredBookings.length} Bookings</span>
+            <h3 style={{ fontSize: '0.92rem' }}>All Yarn Bookings</h3>
           </div>
           <div className="section-card-actions">
             <div className="search-box">
-              <Search size={16} />
+              <Search size={15} />
               <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search booking, supplier, count..." />
             </div>
             <select className="form-control" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
@@ -168,10 +179,6 @@ export const YarnBookingView = () => {
               {['BOOKED', 'PARTIAL', 'RECEIVED', 'CANCELLED'].map(status => <option key={status} value={status}>{status}</option>)}
             </select>
           </div>
-        </div>
-
-        <div style={{ margin: '16px 0' }}>
-          <button className="btn btn-primary" onClick={openCreate}><Plus size={18} /> New Yarn Booking</button>
         </div>
 
         <div className="table-responsive">

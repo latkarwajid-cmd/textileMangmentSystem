@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Settings, RefreshCw, PanelLeft } from 'lucide-react';
+import { Settings, RefreshCw, PanelLeft, CheckCircle2 } from 'lucide-react';
 import { Modal } from './Modal';
 
 export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
@@ -8,24 +8,64 @@ export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [tempUrl, setTempUrl] = useState(apiUrl);
 
-  const getTabTitle = (tab) => {
+  const getTabInfo = (tab) => {
     switch (tab) {
-      case 'dashboard': return 'Dashboard Overview';
-      case 'parties': return 'Parties Master';
-      case 'fabric-orders': return 'Fabric Orders Master';
-      case 'tickits': return 'Tickits Master';
-      case 'yarn-counts': return 'Yarn Counts Master';
-      case 'yarn-inward': return 'Yarn Inward Inventory';
-      case 'sizing-sets': return 'Sizing Sets';
-      case 'beam-inward': return 'Beam Inward';
-      case 'sizing-yarn-inward': return 'Yarn Return from Sizing';
-      case 'yarn-out-dyeing': return 'Yarn Out Dyeing';
-      case 'yarn-receive-dyeing': return 'Yarn Receive from Dyeing';
-      case 'bills': return 'Inward Bills';
-      case 'yarn-inward-report': return 'Yarn Inward Report';
-      case 'sizing-set-report': return 'Sizing Set Report';
-      case 'pending-sizing-sets-report': return 'Pending Sets at Sizing';
-      default: return 'Textile Management System';
+      case 'dashboard':
+        return { group: 'Overview', title: 'Dashboard Overview' };
+      case 'parties':
+        return { group: 'Masters', title: 'Parties Master' };
+      case 'yarn-counts':
+        return { group: 'Masters', title: 'Yarn Counts Master' };
+      case 'tickits':
+        return { group: 'Masters', title: 'Tickits Master' };
+      case 'sizing-units':
+        return { group: 'Masters', title: 'Sizing Units Master' };
+      case 'fabric-orders':
+        return { group: 'Masters', title: 'Fabric Orders' };
+      case 'open-fabric-orders':
+        return { group: 'Masters', title: 'Open Fabric Orders' };
+      case 'yarn-inward':
+        return { group: 'Yarn Management', title: 'Yarn Inward' };
+      case 'yarn-booking':
+        return { group: 'Yarn Management', title: 'Yarn Booking' };
+      case 'sizing-yarn-inward':
+        return { group: 'Yarn Management', title: 'Yarn Return from Sizing' };
+      case 'rewinding-issue':
+        return { group: 'Yarn Management', title: 'Yarn Issue to Rewinding' };
+      case 'rewinding-yarn':
+        return { group: 'Yarn Management', title: 'Yarn from Rewinding' };
+      case 'yarn-out-dyeing':
+        return { group: 'Yarn Management', title: 'Yarn Out Dyeing' };
+      case 'yarn-receive-dyeing':
+        return { group: 'Yarn Management', title: 'Yarn Receive from Dyeing' };
+      case 'sizing-sets':
+        return { group: 'Production', title: 'Sizing Sets' };
+      case 'beam-inward':
+        return { group: 'Production', title: 'Beam Inward' };
+      case 'weft-dispatch':
+        return { group: 'Production', title: 'Yarn Issue to Weaving (Weft)' };
+      case 'yarn-from-weaving':
+        return { group: 'Production', title: 'Yarn Return from Weaving' };
+      case 'fabric-inward-from-weaver':
+        return { group: 'Production', title: 'Fabric Inward from Weaver' };
+      case 'fabric-processing-issue':
+        return { group: 'Production', title: 'Fabric Inward to Process' };
+      case 'fabric-inward-from-process':
+        return { group: 'Production', title: 'Fabric Inward from Process' };
+      case 'fabric-dispatch':
+        return { group: 'Production', title: 'Fabric Dispatch to Customer' };
+      case 'bills':
+        return { group: 'Bills', title: 'Inward Bills' };
+      case 'yarn-inward-report':
+        return { group: 'Reports', title: 'Yarn Inward Report' };
+      case 'sizing-set-report':
+        return { group: 'Reports', title: 'Sizing Set Report' };
+      case 'pending-sizing-sets-report':
+        return { group: 'Reports', title: 'Pending Sets at Sizing Report' };
+      case 'reconciliation-report':
+        return { group: 'Reports', title: 'Reconciliation Report' };
+      default:
+        return { group: 'ERP', title: 'Textile Management System' };
     }
   };
 
@@ -34,6 +74,8 @@ export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
     updateApiUrl(tempUrl);
     setShowSettings(false);
   };
+
+  const tabInfo = getTabInfo(currentTab);
 
   return (
     <>
@@ -46,27 +88,40 @@ export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
             title={isSidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Open sidebar (Ctrl+B)'}
             aria-label={isSidebarOpen ? 'Hide sidebar' : 'Open sidebar'}
           >
-            <PanelLeft size={18} />
+            <PanelLeft size={16} />
           </button>
-          <h1>{getTabTitle(currentTab)}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 500 }}>
+              {tabInfo.group}
+            </span>
+            <span style={{ color: 'var(--border-color)', fontSize: '0.8rem' }}>/</span>
+            <h1>{tabInfo.title}</h1>
+          </div>
         </div>
 
         <div className="header-actions">
+          <span className="header-status-badge">
+            <span className="status-dot"></span>
+            Online
+          </span>
+
           <button 
             className="btn-icon" 
             onClick={refreshMasters} 
-            title="Refresh Masters Data"
+            title="Refresh Master Data"
             disabled={loadingMasters}
+            aria-label="Refresh Master Data"
           >
-            <RefreshCw size={16} className={loadingMasters ? 'animate-spin' : ''} />
+            <RefreshCw size={15} className={loadingMasters ? 'animate-spin' : ''} />
           </button>
 
           <button 
             className="btn-icon" 
             onClick={() => { setTempUrl(apiUrl); setShowSettings(true); }}
             title="Backend Settings"
+            aria-label="Backend Settings"
           >
-            <Settings size={16} />
+            <Settings size={15} />
           </button>
         </div>
       </header>
@@ -78,8 +133,9 @@ export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
       >
         <form onSubmit={handleSaveSettings}>
           <div className="form-group" style={{ marginBottom: '16px' }}>
-            <label>Spring Boot API Base URL</label>
+            <label htmlFor="api-base-url">Spring Boot API Base URL</label>
             <input
+              id="api-base-url"
               type="text"
               className="form-control"
               value={tempUrl}
@@ -87,12 +143,12 @@ export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
               placeholder="http://localhost:8080"
               required
             />
-            <small style={{ color: 'var(--text-muted)', marginTop: '4px', fontSize: '0.75rem' }}>
-              Ensure your backend Spring Boot service is accessible at this address.
+            <small style={{ color: 'var(--text-muted)', marginTop: '4px', fontSize: '0.74rem' }}>
+              Default address for Spring Boot backend is http://localhost:8080.
             </small>
           </div>
 
-          <div className="modal-footer" style={{ padding: '0', border: 'none', background: 'transparent' }}>
+          <div className="modal-footer" style={{ padding: '12px 0 0', border: 'none', background: 'transparent' }}>
             <button type="button" className="btn btn-secondary" onClick={() => setShowSettings(false)}>
               Cancel
             </button>

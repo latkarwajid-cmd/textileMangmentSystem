@@ -10,6 +10,7 @@ import { PartiesView } from './views/PartiesView';
 import { FabricOrdersView } from './views/FabricOrdersView';
 import { TickitsView } from './views/TickitsView';
 import { YarnCountsView } from './views/YarnCountsView';
+import { SizingUnitsView } from './views/SizingUnitsView';
 import { YarnInwardView } from './views/YarnInwardView';
 import { YarnBookingView } from './views/YarnBookingView';
 import { SizingYarnInwardView } from './views/SizingYarnInwardView';
@@ -82,6 +83,7 @@ const MainContent = ({ onLogout }) => {
     ['open-fabric-orders', <FabricOrdersView openOrdersOnly />],
     ['tickits', <TickitsView />],
     ['yarn-counts', <YarnCountsView />],
+    ['sizing-units', <SizingUnitsView />],
     ['sizing-sets', <SizingSetsView />],
     ['beam-inward', <BeamInwardView />],
     ['yarn-inward', <YarnInwardView />],
