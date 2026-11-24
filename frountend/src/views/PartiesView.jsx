@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Plus, Search, Edit2, Trash2, Phone, MapPin, FileText, CheckCircle2, XCircle } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 
 export const PartiesView = () => {
   const { addToast, refreshMasters } = useApp();
@@ -107,16 +108,27 @@ export const PartiesView = () => {
 
   return (
     <div className="content-area">
+      <PageHeader
+        title="Parties Master"
+        description="Manage suppliers, customers, weavers, and processing partners across the system."
+        badge={`${filteredParties.length} Records`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>Add Party</span>
+          </button>
+        }
+      />
+
       <div className="section-card">
         <div className="section-card-header">
           <div className="section-card-title">
-            <h3>Parties Master</h3>
-            <span className="badge badge-info">{filteredParties.length} Records</span>
+            <h3 style={{ fontSize: '0.92rem' }}>All Registered Parties</h3>
           </div>
 
           <div className="section-card-actions">
             <div className="search-box">
-              <Search size={16} />
+              <Search size={15} />
               <input
                 type="text"
                 placeholder="Search party by name, phone, GST..."
@@ -140,15 +152,7 @@ export const PartiesView = () => {
               <option value="REWINDING">Rewinding Unit</option>
               <option value="PROCESS">Process Name</option>
             </select>
-
           </div>
-        </div>
-
-        <div style={{ margin: '16px 0', display: 'flex', justifyContent: 'flex-start' }}>
-          <button className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={18} />
-            <span>Add Party</span>
-          </button>
         </div>
 
         <div className="table-responsive">

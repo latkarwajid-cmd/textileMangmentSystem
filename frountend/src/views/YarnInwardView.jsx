@@ -17,6 +17,7 @@ import {
   DollarSign
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 import { OrderNumberField } from '../components/OrderNumberField';
 import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
@@ -318,17 +319,27 @@ export const YarnInwardView = () => {
 
   return (
     <div className="content-area">
+      <PageHeader
+        title="Yarn Inward"
+        description="Record incoming yarn consignments, storage locations, lots, and rates."
+        badge={`${filteredList.length} Lots`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>New Yarn Inward</span>
+          </button>
+        }
+      />
+
       <div className="section-card">
         <div className="section-card-header">
           <div className="section-card-title">
-            <ArrowDownLeft size={20} color="var(--primary-blue)" />
-            <h3>Yarn Inward Register</h3>
-            <span className="badge badge-info">{filteredList.length} Lots</span>
+            <h3 style={{ fontSize: '0.92rem' }}>Yarn Inward Register</h3>
           </div>
 
           <div className="section-card-actions">
             <div className="search-box">
-              <Search size={16} />
+              <Search size={15} />
               <input
                 type="text"
                 placeholder="Search by Order No, Bill No, Supplier..."
@@ -350,15 +361,7 @@ export const YarnInwardView = () => {
                 </option>
               ))}
             </select>
-
           </div>
-        </div>
-
-        <div style={{ margin: '16px 0', display: 'flex', justifyContent: 'flex-start' }}>
-          <button className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={18} />
-            <span>New Yarn Inward</span>
-          </button>
         </div>
 
         <div className="table-responsive">

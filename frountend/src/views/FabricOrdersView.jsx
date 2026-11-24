@@ -17,6 +17,7 @@ import {
   X
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 import { formatDateDDMMYYYY, todayISO } from '../utils/dateFormat';
 
 // Normalize date from backend: handles both "2024-09-18" string and [2024,9,18] array
@@ -298,41 +299,53 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
 
   return (
     <div className="content-area">
-      {/* Quick Summary Cards */}
+      <PageHeader
+        title={openOrdersOnly ? 'Open Fabric Orders' : 'Fabric Orders Master'}
+        description={openOrdersOnly ? 'Manage unassigned open production orders for customer conversion.' : 'Track client fabric orders, delivery meters, rates, and conversion status.'}
+        badge={`${displayedOrders.length} Orders`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>{openOrdersOnly ? 'New Open Fabric Order' : 'New Fabric Order'}</span>
+          </button>
+        }
+      />
+
+      {/* Quick Summary Cards with Gentle Accents */}
       <div className="stats-grid" style={{ marginBottom: '20px' }}>
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: '#37c0fb' }}>
-            <ShoppingBag size={22} />
+          <div className="stat-icon stat-icon-indigo">
+            <ShoppingBag size={20} />
           </div>
           <div className="stat-info">
             <h3>Total Orders</h3>
-            <div className="stat-value">{orders.length}</div>
+            <div className="stat-value">{pageOrders.length}</div>
           </div>
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: '#0284c7' }}>
-            <TrendingUp size={22} />
+          <div className="stat-icon stat-icon-blue">
+            <TrendingUp size={20} />
           </div>
           <div className="stat-info">
             <h3>Ordered Meters</h3>
-            <div className="stat-value">{totalOrdered.toLocaleString()} <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>m</span></div>
+            <div className="stat-value">{totalOrdered.toLocaleString()} <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>m</span></div>
           </div>
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: '#10b981' }}>
-            <PackageCheck size={22} />
+          <div className="stat-icon stat-icon-emerald">
+            <PackageCheck size={20} />
           </div>
           <div className="stat-info">
             <h3>Dispatched Meters</h3>
-            <div className="stat-value">{totalDispatched.toLocaleString()} <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>m</span></div>
+            <div className="stat-value">{totalDispatched.toLocaleString()} <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>m</span></div>
           </div>
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: '#f59e0b' }}>
-            <FileText size={22} />
+          <div className="stat-icon stat-icon-amber">
+            <FileText size={20} />
           </div>
           <div className="stat-info">
             <h3>Total Order Value</h3>
@@ -344,14 +357,12 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
       <div className="section-card">
         <div className="section-card-header">
           <div className="section-card-title">
-            <ShoppingBag size={20} color="var(--primary-blue)" />
-            <h3>{openOrdersOnly ? 'Open Fabric Orders' : 'Fabric Orders Directory'}</h3>
-            <span className="badge badge-info">{displayedOrders.length} Records</span>
+            <h3 style={{ fontSize: '0.92rem' }}>{openOrdersOnly ? 'Open Orders List' : 'All Fabric Orders'}</h3>
           </div>
 
           <div className="section-card-actions">
             <div className="search-box">
-              <Search size={16} />
+              <Search size={15} />
               <input
                 type="text"
                 placeholder="Search order no, customer, quality..."
@@ -374,15 +385,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
               {openOrdersOnly && <option value="PARTIALLY_CONVERTED">Partially Converted</option>}
               {openOrdersOnly && <option value="CONVERTED">Converted</option>}
             </select>
-
           </div>
-        </div>
-
-        <div style={{ margin: '16px 0', display: 'flex', justifyContent: 'flex-start' }}>
-          <button className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={18} />
-            <span>{openOrdersOnly ? 'New Open Fabric Order' : 'New Fabric Order'}</span>
-          </button>
         </div>
 
         <div className="table-responsive">

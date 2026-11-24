@@ -25,8 +25,17 @@ import {
   ChevronsRight,
   PanelLeftClose,
   ChevronDown,
-  Folder
+  Building2,
 } from 'lucide-react';
+
+const sectionMeta = {
+  'Overview': { color: '#2563eb', bg: '#eff6ff' },
+  'Masters': { color: '#4f46e5', bg: '#eef2ff' },
+  'Yarn Management': { color: '#0284c7', bg: '#e0f2fe' },
+  'Production': { color: '#d97706', bg: '#fffbeb' },
+  'Bills': { color: '#059669', bg: '#ecfdf5' },
+  'Reports': { color: '#7c3aed', bg: '#f5f3ff' },
+};
 
 export const Sidebar = ({
   onLogout,
@@ -39,39 +48,59 @@ export const Sidebar = ({
 }) => {
   const { currentTab, setCurrentTab } = useApp();
   const [isResizing, setIsResizing] = useState(false);
-  const [openSections, setOpenSections] = useState(() => new Set(['Overview', 'Masters', 'Transactions', 'Bills', 'Report']));
+  const [openSections, setOpenSections] = useState(() => new Set([
+    'Overview',
+    'Masters',
+    'Yarn Management',
+    'Production',
+    'Bills',
+    'Reports'
+  ]));
   const resizeStart = useRef(null);
 
   const navItems = [
+    // Overview
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Overview' },
-    { id: 'parties', label: 'Parties Master', icon: Users, section: 'Masters' },
-    { id: 'tickits', label: 'Tickits Master', icon: Ticket, section: 'Masters' },
+
+    // Masters
+    { id: 'parties', label: 'Parties', icon: Users, section: 'Masters' },
     { id: 'yarn-counts', label: 'Yarn Counts', icon: Layers, section: 'Masters' },
-    { id: 'fabric-orders', label: 'Fabric Orders', icon: ShoppingBag, section: 'Transactions' },
-    { id: 'open-fabric-orders', label: 'Open Fabric Orders', icon: ShoppingBag, section: 'Transactions' },
-    { id: 'yarn-booking', label: 'Yarn Booking', icon: ClipboardList, section: 'Transactions' },
-    { id: 'yarn-inward', label: 'Yarn Inward', icon: ArrowDownLeft, section: 'Transactions' },
-    { id: 'sizing-sets', label: 'Sizing Sets', icon: Layers3, section: 'Transactions' },
-    { id: 'beam-inward', label: 'Beam Inward', icon: ArrowDownLeft, section: 'Transactions' },
-    { id: 'sizing-yarn-inward', label: 'Yarn Return from Sizing', icon: RotateCcw, section: 'Transactions' },
-    { id: 'rewinding-issue', label: 'Yarn Issue to Rewinding', icon: RefreshCcw, section: 'Transactions' },
-    { id: 'rewinding-yarn', label: 'Yarn from Rewinding', icon: RotateCcw, section: 'Transactions' },
-    { id: 'weft-dispatch', label: 'Yarn Issue to Weaving', icon: Send, section: 'Transactions' },
-    { id: 'yarn-from-weaving', label: 'Yarn from Weaving', icon: PackageCheck, section: 'Transactions' },
-    { id: 'fabric-inward-from-weaver', label: 'Fabric Inward from Weaver', icon: PackageCheck, section: 'Transactions' },
-    { id: 'fabric-processing-issue', label: 'Fabric Inward to Process', icon: Factory, section: 'Transactions' },
-    { id: 'fabric-inward-from-process', label: 'Fabric Inward from Process', icon: ClipboardList, section: 'Transactions' },
-    { id: 'fabric-dispatch', label: 'Fabric Dispatch to Customer', icon: Truck, section: 'Transactions' },
-    { id: 'yarn-out-dyeing', label: 'Yarn Out Dyeing', icon: Droplets, section: 'Transactions' },
-    { id: 'yarn-receive-dyeing', label: 'Yarn Receive from Dyeing', icon: PackageCheck, section: 'Transactions' },
+    { id: 'tickits', label: 'Tickits', icon: Ticket, section: 'Masters' },
+    { id: 'sizing-units', label: 'Sizing Units', icon: Building2, section: 'Masters' },
+    { id: 'fabric-orders', label: 'Fabric Orders', icon: ShoppingBag, section: 'Masters' },
+    { id: 'open-fabric-orders', label: 'Open Fabric Orders', icon: ShoppingBag, section: 'Masters' },
+
+    // Yarn Management
+    { id: 'yarn-inward', label: 'Yarn Inward', icon: ArrowDownLeft, section: 'Yarn Management' },
+    { id: 'yarn-booking', label: 'Yarn Booking', icon: ClipboardList, section: 'Yarn Management' },
+    { id: 'sizing-yarn-inward', label: 'Yarn Return (Sizing)', icon: RotateCcw, section: 'Yarn Management' },
+    { id: 'rewinding-issue', label: 'Issue to Rewinding', icon: RefreshCcw, section: 'Yarn Management' },
+    { id: 'rewinding-yarn', label: 'Yarn from Rewinding', icon: RotateCcw, section: 'Yarn Management' },
+    { id: 'yarn-out-dyeing', label: 'Yarn Out Dyeing', icon: Droplets, section: 'Yarn Management' },
+    { id: 'yarn-receive-dyeing', label: 'Yarn from Dyeing', icon: PackageCheck, section: 'Yarn Management' },
+
+    // Production
+    { id: 'sizing-sets', label: 'Sizing Sets', icon: Layers3, section: 'Production' },
+    { id: 'beam-inward', label: 'Beam Inward', icon: ArrowDownLeft, section: 'Production' },
+    { id: 'weft-dispatch', label: 'Yarn Issue to Weaving', icon: Send, section: 'Production' },
+    { id: 'yarn-from-weaving', label: 'Yarn from Weaving', icon: PackageCheck, section: 'Production' },
+    { id: 'fabric-inward-from-weaver', label: 'Fabric from Weaver', icon: PackageCheck, section: 'Production' },
+    { id: 'fabric-processing-issue', label: 'Fabric to Process', icon: Factory, section: 'Production' },
+    { id: 'fabric-inward-from-process', label: 'Fabric from Process', icon: ClipboardList, section: 'Production' },
+    { id: 'fabric-dispatch', label: 'Fabric Dispatch', icon: Truck, section: 'Production' },
+
+    // Bills
     { id: 'bills', label: 'Inward Bills', icon: ReceiptText, section: 'Bills' },
-    { id: 'yarn-inward-report', label: 'Yarn Inward Report', icon: FileText, section: 'Report' },
-    { id: 'sizing-set-report', label: 'Sizing Set Report', icon: FileText, section: 'Report' },
-    { id: 'pending-sizing-sets-report', label: 'Pending Sets at Sizing', icon: FileText, section: 'Report' },
-    { id: 'reconciliation-report', label: 'Reconciliation Report', icon: ClipboardCheck, section: 'Report' },
+
+    // Reports
+    { id: 'yarn-inward-report', label: 'Yarn Inward Report', icon: FileText, section: 'Reports' },
+    { id: 'sizing-set-report', label: 'Sizing Set Report', icon: FileText, section: 'Reports' },
+    { id: 'pending-sizing-sets-report', label: 'Pending Sizing Sets', icon: FileText, section: 'Reports' },
+    { id: 'reconciliation-report', label: 'Reconciliation Report', icon: ClipboardCheck, section: 'Reports' },
   ];
 
-  const sections = ['Overview', 'Masters', 'Transactions', 'Bills', 'Report'];
+  const sections = ['Overview', 'Masters', 'Yarn Management', 'Production', 'Bills', 'Reports'];
+
   const startResize = event => {
     event.preventDefault();
     resizeStart.current = { x: event.clientX, width: sidebarWidth };
@@ -84,12 +113,12 @@ export const Sidebar = ({
       const start = resizeStart.current;
       if (!start) return;
       const nextWidth = start.width + event.clientX - start.x;
-      if (nextWidth < 150) {
+      if (nextWidth < 160) {
         setIsCollapsed(true);
         setSidebarWidth(200);
       } else {
         setIsCollapsed(false);
-        setSidebarWidth(Math.min(380, Math.max(200, nextWidth)));
+        setSidebarWidth(Math.min(360, Math.max(200, nextWidth)));
       }
     };
     const stopResize = () => {
@@ -116,67 +145,107 @@ export const Sidebar = ({
   return (
     <aside
       className={`sidebar ${isResizing ? 'is-resizing' : ''} ${isCollapsed ? 'sidebar-collapsed' : ''} ${!isOpen ? 'sidebar-closed' : ''}`}
-      style={{ width: isOpen ? (isCollapsed ? 72 : sidebarWidth) : 0 }}
+      style={{ width: isOpen ? (isCollapsed ? 70 : sidebarWidth) : 0 }}
     >
-      <svg className="sidebar-weave-mark" aria-hidden="true" viewBox="0 0 80 80">
-        <path d="M0 10h80M0 30h80M0 50h80M0 70h80M10 0v80M30 0v80M50 0v80M70 0v80" />
-      </svg>
       <div className="sidebar-header">
         <img
           src={sawaLogo}
           alt="SAWA Logo"
-          className="sidebar-logo h-10 w-10 object-contain shrink-0"
-          style={{ filter: 'brightness(0) invert(1)' }}
+          className="sidebar-logo"
         />
         <div className="sidebar-title">
-          <h2 className="text-white font-bold text-lg tracking-wider leading-tight">SAWA</h2>
-          <span className="font-semibold text-[11px] tracking-widest uppercase">TEXTILE ERP</span>
+          <h2>SAWA</h2>
+          <span>TEXTILE MANAGEMENT</span>
         </div>
         {!isCollapsed && isOpen && (
           <div className="sidebar-header-actions">
-            <button type="button" className="sidebar-control" onClick={() => setIsCollapsed(true)} title="Collapse sidebar" aria-label="Collapse sidebar">
-              <ChevronsLeft size={17} />
+            <button
+              type="button"
+              className="sidebar-control"
+              onClick={() => setIsCollapsed(true)}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+            >
+              <ChevronsLeft size={16} />
             </button>
-            <button type="button" className="sidebar-control" onClick={() => setIsOpen(false)} title="Close sidebar" aria-label="Close sidebar">
-              <PanelLeftClose size={17} />
+            <button
+              type="button"
+              className="sidebar-control"
+              onClick={() => setIsOpen(false)}
+              title="Close sidebar"
+              aria-label="Close sidebar"
+            >
+              <PanelLeftClose size={16} />
             </button>
           </div>
         )}
         {isCollapsed && isOpen && (
           <div className="sidebar-header-actions">
-            <button type="button" className="sidebar-control" onClick={() => setIsCollapsed(false)} title="Expand sidebar" aria-label="Expand sidebar">
-              <ChevronsRight size={17} />
+            <button
+              type="button"
+              className="sidebar-control"
+              onClick={() => setIsCollapsed(false)}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+            >
+              <ChevronsRight size={16} />
             </button>
-            <button type="button" className="sidebar-control" onClick={() => setIsOpen(false)} title="Close sidebar" aria-label="Close sidebar">
-              <PanelLeftClose size={17} />
+            <button
+              type="button"
+              className="sidebar-control"
+              onClick={() => setIsOpen(false)}
+              title="Close sidebar"
+              aria-label="Close sidebar"
+            >
+              <PanelLeftClose size={16} />
             </button>
           </div>
         )}
       </div>
 
       <nav className="sidebar-nav">
-        {sections.map(section => (
-          <React.Fragment key={section}>
-            {!isCollapsed && (
-              <button type="button" className="nav-section-label" onClick={() => toggleSection(section)}>
-                <span><Folder size={14} />{section}</span>
-                <ChevronDown size={14} className={openSections.has(section) ? '' : 'section-closed'} />
-              </button>
-            )}
-            {isCollapsed && (
-              <button
-                type="button"
-                className="nav-section-mini"
-                onClick={() => setIsCollapsed(false)}
-                title={`Expand ${section}`}
-                aria-label={`Expand ${section}`}
-              >
-                <Folder size={15} />
-              </button>
-            )}
-            {(isCollapsed || openSections.has(section)) && navItems
-              .filter(item => item.section === section)
-              .map(item => {
+        {sections.map(section => {
+          const sectionItems = navItems.filter(item => item.section === section);
+          const meta = sectionMeta[section] || { color: '#64748b', bg: '#f1f5f9' };
+
+          return (
+            <React.Fragment key={section}>
+              {!isCollapsed && (
+                <button
+                  type="button"
+                  className="nav-section-label"
+                  onClick={() => toggleSection(section)}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{
+                      width: '6px',
+                      height: '6px',
+                      borderRadius: '50%',
+                      backgroundColor: meta.color,
+                      display: 'inline-block'
+                    }}></span>
+                    {section}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    className={openSections.has(section) ? '' : 'section-closed'}
+                  />
+                </button>
+              )}
+              {isCollapsed && (
+                <button
+                  type="button"
+                  className="nav-section-mini"
+                  onClick={() => setIsCollapsed(false)}
+                  title={`Expand ${section}`}
+                  aria-label={`Expand ${section}`}
+                >
+                  <span style={{ fontSize: '10px', fontWeight: 700, color: meta.color }}>
+                    {section.slice(0, 2).toUpperCase()}
+                  </span>
+                </button>
+              )}
+              {(isCollapsed || openSections.has(section)) && sectionItems.map(item => {
                 const Icon = item.icon;
                 const isActive = currentTab === item.id;
                 return (
@@ -187,26 +256,32 @@ export const Sidebar = ({
                     title={isCollapsed ? item.label : undefined}
                     aria-label={item.label}
                   >
-                    <Icon size={17} />
+                    <Icon size={16} style={{ color: isActive ? meta.color : undefined }} />
                     <span>{item.label}</span>
                   </button>
                 );
               })}
-          </React.Fragment>
-        ))}
+            </React.Fragment>
+          );
+        })}
       </nav>
 
       <div className="sidebar-footer">
         <div className="sidebar-connection">
-          <span>Spring Boot API</span>
-          <span className="badge badge-success" style={{ fontSize: '0.7rem' }}>Connected</span>
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Backend API</span>
+          <span className="sidebar-connection-status">
+            <span className="status-dot"></span>
+            Connected
+          </span>
         </div>
         <button className="sidebar-logout" onClick={onLogout}>
-          <LogOut size={16} />
+          <LogOut size={15} />
           <span>Log out</span>
         </button>
       </div>
-      {isOpen && !isCollapsed && <div className="sidebar-resize-handle" onMouseDown={startResize} />}
+      {isOpen && !isCollapsed && (
+        <div className="sidebar-resize-handle" onMouseDown={startResize} />
+      )}
     </aside>
   );
 };

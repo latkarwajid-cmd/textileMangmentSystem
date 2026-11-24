@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { Plus, Search, Edit2, Trash2, Factory, Building2 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
 
 export const SizingUnitsView = () => {
   const { parties, addToast, refreshMasters } = useApp();
@@ -102,17 +103,27 @@ export const SizingUnitsView = () => {
 
   return (
     <div className="content-area">
+      <PageHeader
+        title="Sizing Units Master"
+        description="Manage sizing plant locations and partner affiliations."
+        badge={`${filteredUnits.length} Records`}
+        actions={
+          <button className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>Add Sizing Unit</span>
+          </button>
+        }
+      />
+
       <div className="section-card">
         <div className="section-card-header">
           <div className="section-card-title">
-            <Factory size={20} color="var(--accent-amber)" />
-            <h3>Sizing Units Master</h3>
-            <span className="badge badge-info">{filteredUnits.length} Records</span>
+            <h3 style={{ fontSize: '0.92rem' }}>All Sizing Units</h3>
           </div>
 
           <div className="section-card-actions">
             <div className="search-box">
-              <Search size={16} />
+              <Search size={15} />
               <input
                 type="text"
                 placeholder="Search sizing unit or party..."
@@ -134,15 +145,7 @@ export const SizingUnitsView = () => {
                 </option>
               ))}
             </select>
-
           </div>
-        </div>
-
-        <div style={{ margin: '16px 0', display: 'flex', justifyContent: 'flex-start' }}>
-          <button className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={18} />
-            <span>Add Sizing Unit</span>
-          </button>
         </div>
 
         <div className="table-responsive">
