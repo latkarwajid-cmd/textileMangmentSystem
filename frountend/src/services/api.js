@@ -1,9 +1,25 @@
-const DEFAULT_BASE_URL = 'http://localhost:8080';
 const LEGACY_BASE_URL = 'http://localhost:8081';
+
+const getDefaultBaseUrl = () => {
+  const configuredUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (configuredUrl) return configuredUrl;
+  return import.meta.env.DEV ? 'http://localhost:8080' : window.location.origin;
+};
+
+const isLoopbackUrl = url => {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
 
 export const getBaseUrl = () => {
   const savedUrl = localStorage.getItem('textile_api_url');
-  return savedUrl === LEGACY_BASE_URL ? DEFAULT_BASE_URL : (savedUrl || DEFAULT_BASE_URL);
+  const defaultBaseUrl = getDefaultBaseUrl();
+  if (!savedUrl || savedUrl === LEGACY_BASE_URL) return defaultBaseUrl;
+  if (!import.meta.env.DEV && isLoopbackUrl(savedUrl)) return defaultBaseUrl;
+  return savedUrl;
 };
 
 export const setBaseUrl = (url) => {

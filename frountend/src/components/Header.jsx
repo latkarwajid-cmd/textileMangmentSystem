@@ -140,11 +140,13 @@ export const Header = ({ onToggleSidebar, isSidebarOpen }) => {
               className="form-control"
               value={tempUrl}
               onChange={(e) => setTempUrl(e.target.value)}
-              placeholder="http://localhost:8080"
+              placeholder={apiUrl}
               required
             />
             <small style={{ color: 'var(--text-muted)', marginTop: '4px', fontSize: '0.74rem' }}>
-              Default address for Spring Boot backend is http://localhost:8080.
+              {import.meta.env.DEV
+                ? 'Development default: http://localhost:8080.'
+                : 'Production defaults to this site’s address. Set VITE_API_BASE_URL at build time if the API is hosted elsewhere.'}
             </small>
           </div>
 

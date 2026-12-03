@@ -48,6 +48,9 @@ public class YarnInward {
     @Column(name = "bags", precision = 12, scale = 3)
     private BigDecimal bags;
 
+    @Column(name = "taga", precision = 12, scale = 3)
+    private BigDecimal taga;
+
     @Column(name = "type", length = 20, nullable = false)
     private String type = "FRESH";
 

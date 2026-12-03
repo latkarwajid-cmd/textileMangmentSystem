@@ -76,6 +76,22 @@ export const AppProvider = ({ children }) => {
       if (storageLocationsRes.status === 'fulfilled' && Array.isArray(storageLocationsRes.value)) {
         setYarnStorageLocations(storageLocationsRes.value);
       }
+
+      const failedMasters = [
+        ['parties', partiesRes],
+        ['fabric orders', ordersRes],
+        ['tickets', tickitsRes],
+        ['yarn counts', countsRes],
+        ['sizing units', sizingRes],
+        ['yarn storage locations', storageLocationsRes],
+      ].filter(([, result]) => result.status === 'rejected');
+
+      if (failedMasters.length) {
+        const detail = failedMasters[0][1].reason instanceof Error
+          ? `: ${failedMasters[0][1].reason.message}`
+          : '';
+        addToast(`Failed to load ${failedMasters.map(([name]) => name).join(', ')}${detail}`, 'error');
+      }
     } catch (error) {
       console.error('Failed to load master data:', error);
     } finally {

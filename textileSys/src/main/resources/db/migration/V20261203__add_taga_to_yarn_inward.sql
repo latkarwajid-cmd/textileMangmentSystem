@@ -1,0 +1,2 @@
+ALTER TABLE yarn_inward
+    ADD COLUMN taga DECIMAL(12, 3) NULL;

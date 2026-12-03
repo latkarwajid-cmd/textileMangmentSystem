@@ -21,6 +21,7 @@ public class YarnInwardDto {
     private Long tickitId;
     private BigDecimal originalBags;
     private BigDecimal bags;
+    private BigDecimal taga;
     private BigDecimal conePerBag;
     private String type;
     private BigDecimal weightKg;
