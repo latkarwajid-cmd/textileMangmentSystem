@@ -57,6 +57,9 @@ public class FabricOrder {
     @Column(name = "lasa", length = 255)
     private String lasa;
 
+    @Column(name = "taga", precision = 12, scale = 3)
+    private BigDecimal taga;
+
     @Column(name = "rate", precision = 12, scale = 2)
     private BigDecimal rate;
 

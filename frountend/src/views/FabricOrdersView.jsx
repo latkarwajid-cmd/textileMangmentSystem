@@ -73,6 +73,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
     tickitId: '',
     quality: '',
     lasa: '',
+    taga: '',
     rate: '',
     orderedMeters: '',
     dispatchedMeters: '0',
@@ -121,6 +122,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
       tickitId: '',
       quality: '',
       lasa: '',
+      taga: '',
       rate: '',
       orderedMeters: '',
       dispatchedMeters: '0',
@@ -141,6 +143,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
       tickitId: order.tickit?.tickitId || '',
       quality: order.quality || '',
       lasa: order.lasa || '',
+      taga: order.taga ?? '',
       rate: order.rate || '',
       orderedMeters: order.orderedMeters || '',
       dispatchedMeters: order.dispatchedMeters || '0',
@@ -166,6 +169,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
         tickitId: formData.tickitId ? Number(formData.tickitId) : null,
         quality: formData.quality,
         lasa: formData.lasa,
+        taga: formData.taga === '' ? null : Number(formData.taga),
         rate: formData.rate ? Number(formData.rate) : null,
         orderedMeters: formData.orderedMeters ? Number(formData.orderedMeters) : null,
         dispatchedMeters: formData.dispatchedMeters ? Number(formData.dispatchedMeters) : 0,
@@ -290,7 +294,8 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
       o.originalOpenOrderNo?.toLowerCase().includes(search.toLowerCase()) ||
       o.party?.partyName?.toLowerCase().includes(search.toLowerCase()) ||
       o.supplier?.partyName?.toLowerCase().includes(search.toLowerCase()) ||
-      o.quality?.toLowerCase().includes(search.toLowerCase()));
+      o.quality?.toLowerCase().includes(search.toLowerCase()) ||
+      String(o.taga ?? '').includes(search));
     const matchesStatus = statusFilter === 'ALL' || o.status?.toUpperCase() === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -397,6 +402,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 <th>Customer Party</th>
                 <th>Firm Name</th>
                 <th>Quality / Spec</th>
+                <th>Taga</th>
                 <th>Rate (₹)</th>
                 <th>Ordered Meters</th>
                 <th>Dispatched</th>
@@ -411,13 +417,13 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={openOrdersOnly ? 14 : 13} style={{ textAlign: 'center', padding: '32px' }}>
+                  <td colSpan={openOrdersOnly ? 15 : 14} style={{ textAlign: 'center', padding: '32px' }}>
                     <div className="spinner" style={{ margin: '0 auto' }}></div>
                   </td>
                 </tr>
               ) : displayedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={openOrdersOnly ? 14 : 13} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                  <td colSpan={openOrdersOnly ? 15 : 14} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
                     No fabric orders found. Click 'New Fabric Order' to create one.
                   </td>
                 </tr>
@@ -452,6 +458,7 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                       </td>
                       <td>{order.supplier?.partyName || '-'}</td>
                       <td>{order.quality || '-'}</td>
+                      <td>{order.taga ?? '-'}</td>
                       <td>{order.rate ? `₹${order.rate}` : '-'}</td>
                       <td style={{ fontWeight: 600 }}>{ordered ? `${ordered.toLocaleString()} m` : '-'}</td>
                       <td style={{ color: dispatched > 0 ? 'var(--color-success)' : 'inherit' }}>
@@ -527,7 +534,9 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 <strong>Available:</strong> {(Number(conversionSource.orderedMeters || 0) - getAllocatedMeters(conversionSource)).toLocaleString()} m
               </span>
               <div style={{ marginTop: 6, color: 'var(--text-muted)' }}>
-                {conversionSource.quality || 'No quality specified'}{conversionSource.supplier?.partyName ? ` | Firm: ${conversionSource.supplier.partyName}` : ''}
+                {conversionSource.quality || 'No quality specified'}
+                {conversionSource.taga != null ? ` | Taga: ${conversionSource.taga}` : ''}
+                {conversionSource.supplier?.partyName ? ` | Firm: ${conversionSource.supplier.partyName}` : ''}
               </div>
             </div>
 
@@ -688,6 +697,19 @@ export const FabricOrdersView = ({ openOrdersOnly = false }) => {
                 value={formData.lasa}
                 onChange={(e) => setFormData({ ...formData, lasa: e.target.value })}
                 placeholder="e.g. 160"
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Taga</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="form-control"
+                value={formData.taga}
+                onChange={(e) => setFormData({ ...formData, taga: e.target.value })}
+                placeholder="Enter Taga quantity"
               />
             </div>
 

@@ -54,6 +54,7 @@ class FabricOrderConversionTest {
         source.setOpenOrder(true);
         source.setOrderedMeters(new BigDecimal("1000.000"));
         source.setOrderDate(LocalDate.of(2026, 11, 1));
+        source.setTaga(new BigDecimal("12"));
     }
 
     @Test
@@ -81,6 +82,7 @@ class FabricOrderConversionTest {
         assertEquals(new BigDecimal("300"), converted.get(0).getOrderedMeters());
         assertEquals(2L, converted.get(0).getParty().getPartyId());
         assertEquals(source.getOrderId(), converted.get(0).getSourceOpenOrderId());
+        assertEquals(new BigDecimal("12"), converted.get(0).getTaga());
         assertEquals("OP-001", source.getOrderNo());
         assertEquals("PARTIALLY_CONVERTED", source.getStatus());
         verify(fabricOrderRepository).save(source);

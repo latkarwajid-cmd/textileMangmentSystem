@@ -49,7 +49,6 @@ export const YarnInwardView = () => {
     storageSizingId: '',
     storagePartyId: '',
     bags: '',
-    taga: '',
     conePerBag: '',
     yCone: '',
     weightKg: '',
@@ -200,7 +199,6 @@ export const YarnInwardView = () => {
       storageSizingId: '',
       storagePartyId: '',
       bags: '',
-      taga: '',
       conePerBag: '',
       yCone: '',
       weightKg: '',
@@ -228,7 +226,6 @@ export const YarnInwardView = () => {
       storageSizingId: item.storageSizingUnit?.sizingId || '',
       storagePartyId: item.storageParty?.partyId || '',
       bags: item.bags || '',
-      taga: item.taga ?? '',
       conePerBag: item.conePerBag ?? (Number(item.bags) > 0 ? String(Math.round(Number(item.yCone || 0) / Number(item.bags))) : ''),
       yCone: item.yCone ?? '',
       weightKg: item.weightKg || '',
@@ -258,7 +255,6 @@ export const YarnInwardView = () => {
         storageSizingId: formData.storageSizingId ? Number(formData.storageSizingId) : null,
         storagePartyId: formData.storagePartyId ? Number(formData.storagePartyId) : null,
         bags: formData.bags ? Number(formData.bags) : null,
-        taga: formData.taga !== '' ? Number(formData.taga) : null,
         conePerBag: formData.conePerBag !== '' ? Number(formData.conePerBag) : null,
         yCone: formData.yCone !== '' ? Number(formData.yCone) : null,
         weightKg: formData.weightKg ? Number(formData.weightKg) : null,
@@ -381,7 +377,6 @@ export const YarnInwardView = () => {
                 <th>Weight (Kg)</th>
                 <th>Type</th>
                 <th>Bags</th>
-                <th>Taga</th>
                 <th>Cone/Bag</th>
                 <th>Cone</th>
                 <th>Weight/Bag (Kg)</th>
@@ -432,7 +427,6 @@ export const YarnInwardView = () => {
                       </span>
                     </td>
                     <td>{item.bags ?? '-'}</td>
-                    <td>{item.taga ?? '-'}</td>
                     <td>{item.conePerBag ?? '-'}</td>
                     <td>{item.yCone ?? '-'}</td>
                     <td style={{ fontWeight: 600 }}>{item.weightKg ? `${item.weightKg} kg` : '-'}</td>
@@ -654,19 +648,6 @@ export const YarnInwardView = () => {
             </div>
 
             <div className="form-group">
-              <label>Taga</label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                className="form-control"
-                value={formData.taga}
-                onChange={(e) => setFormData({ ...formData, taga: e.target.value })}
-                placeholder="Enter Taga quantity"
-              />
-            </div>
-
-            <div className="form-group">
               <label>Cone per Bag</label>
               <input
                 type="number"
@@ -840,8 +821,8 @@ export const YarnInwardView = () => {
                 <div>{viewDetailItem.tickit?.tickitName || '-'}</div>
               </div>
               <div>
-                <strong style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>BAGS / TAGA / CONE / WEIGHT</strong>
-                <div>{viewDetailItem.bags || 0} Bags | {viewDetailItem.taga ?? '-'} Taga | {viewDetailItem.yCone ?? 0} Cone | {viewDetailItem.weightKg || 0} kg</div>
+                <strong style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>BAGS / CONE / WEIGHT</strong>
+                <div>{viewDetailItem.bags || 0} Bags | {viewDetailItem.yCone ?? 0} Cone | {viewDetailItem.weightKg || 0} kg</div>
               </div>
               <div>
                 <strong style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>RATE (₹) & GST %</strong>

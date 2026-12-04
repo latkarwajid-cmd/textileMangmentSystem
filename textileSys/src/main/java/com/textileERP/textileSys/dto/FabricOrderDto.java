@@ -20,6 +20,7 @@ public class FabricOrderDto {
     private Long supplierId;
     private String quality;
     private String lasa;
+    private BigDecimal taga;
     private BigDecimal rate;
     private BigDecimal orderedMeters;
     private BigDecimal dispatchedMeters;

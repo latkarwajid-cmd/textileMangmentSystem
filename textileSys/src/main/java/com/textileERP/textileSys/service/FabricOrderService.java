@@ -191,6 +191,7 @@ public class FabricOrderService {
         order.setSupplier(findParty(request.getSupplierId()));
         order.setQuality(request.getQuality());
         order.setLasa(request.getLasa());
+        order.setTaga(validateTaga(request.getTaga()));
         order.setRate(request.getRate());
         order.setOrderedMeters(request.getOrderedMeters());
         order.setDispatchedMeters(request.getDispatchedMeters() != null ? request.getDispatchedMeters() : BigDecimal.ZERO);
@@ -252,6 +253,7 @@ public class FabricOrderService {
         }
         order.setQuality(request.getQuality());
         order.setLasa(request.getLasa());
+        order.setTaga(validateTaga(request.getTaga()));
         order.setRate(request.getRate());
         order.setOrderedMeters(request.getOrderedMeters());
         if (request.getDispatchedMeters() != null) {
@@ -347,6 +349,7 @@ public class FabricOrderService {
             converted.setSupplier(source.getSupplier());
             converted.setQuality(source.getQuality());
             converted.setLasa(source.getLasa());
+            converted.setTaga(source.getTaga());
             converted.setRate(source.getRate());
             converted.setOrderedMeters(allocation.getOrderedMeters());
             converted.setDispatchedMeters(BigDecimal.ZERO);
@@ -360,6 +363,13 @@ public class FabricOrderService {
         fabricOrderRepository.save(source);
         convertedOrders.forEach(order -> synchronizeRelatedQuality(order.getOrderId(), order.getQuality()));
         return convertedOrders;
+    }
+
+    private BigDecimal validateTaga(BigDecimal taga) {
+        if (taga != null && (taga.signum() < 0 || taga.stripTrailingZeros().scale() > 0)) {
+            throw new IllegalArgumentException("Taga must be a non-negative whole number");
+        }
+        return taga;
     }
 
     private void refreshOpenOrderConversionStatus(FabricOrder source) {

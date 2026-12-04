@@ -734,7 +734,6 @@ public class YarnInwardService {
         // BAGS + Y CONE
         // ========================================================
 
-        entity.setTaga(dto.getTaga());
         entity.setConePerBag(dto.getConePerBag());
         BigDecimal totalCones = dto.getYCone();
         if (totalCones == null && dto.getBags() != null && dto.getConePerBag() != null) {
